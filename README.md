@@ -14,7 +14,7 @@ tests in under 30 seconds. The real project changed only after one click.
 | | |
 | --- | --- |
 | **Agent**, 30 tasks with hidden tests, same model | 53% → **83%** by fixing the loop, not the model: 9 fixed, 0 broke, p = 0.004 |
-| **Agent**, 8 tasks never used for tuning | **6 of 8** |
+| **Agent**, 8 fresh tasks (never used for tuning), **5 runs each** | mean **5.4 of 8** (27/40 runs, 95% CI 52–80%): 5 pass every run, 1 is flaky, 2 it cannot do |
 | **Sandbox** | 5 ms to start; 76 tests of attacks and normal programs |
 | **C++ engine** against llama.cpp, Qwen3 4B on the processor | 13.7 and 12.6 tokens/s; equally close to the exact result; 89,682 tokens split identically |
 | **Gateway** with the main model down | 200 of 200 requests answered |

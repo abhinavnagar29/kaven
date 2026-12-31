@@ -20,4 +20,8 @@ Making the agent try edge cases of its own before it may finish. It sounded righ
 ## Limits
 
 One run per task and model. The intervals are wide and are printed with every score.
+
+## Repeated runs for confidence
+
+Each task can be run several times (`--repeat N`, different seeds). The fresh 8 at 5 runs give mean 5.4/8 (27/40, 95% CI 52–80%): 5 tasks pass every run, 1 is flaky, 2 never pass. Reporting the average and the spread, not a lucky single run, is the honest number.
 - In the public copy the owner's name and places were replaced after the runs. The recorded answers are unchanged; the fingerprints of the prompts were renewed.
