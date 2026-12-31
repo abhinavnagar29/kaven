@@ -67,6 +67,10 @@
   .diff { font: 12.5px/1.55 var(--mono); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 10px 0 0; background: var(--bg); }
   .diff span { display: block; white-space: pre; } .diff .add { color: var(--good); } .diff .del { color: var(--bad); } .diff .at { color: var(--dim); }
   .conf { font: 11px var(--mono); color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+  .chips button { background: var(--panel); border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  .chips button:hover { color: var(--ink); border-color: var(--accent); }
+  #net .row { align-items: center; } #net img { width: 150px; height: 150px; margin: 8px 0; border-radius: 8px; background:#fff; }
 </style>
 </head>
 <body>
@@ -93,6 +97,14 @@
         <button type="button" data-mode="chat" class="on">Chat</button>
         <button type="button" data-mode="agent">Agent</button>
         <button type="button" data-mode="terminal">Terminal</button>
+      </div>
+      <div class="chips" aria-label="Quick actions">
+        <button type="button" data-fill="weather in ">Weather</button>
+        <button type="button" data-fill="hotels near , within 3 km">Places</button>
+        <button type="button" data-fill="plan a 3 day trip to  from  for 2 people">Plan a trip</button>
+        <button type="button" data-fill="best  under ">Research / shop</button>
+        <button type="button" data-fill="explain my  project">Explain code</button>
+        <button type="button" data-fill="what is my ">My documents</button>
       </div>
       <div class="row">
         <textarea id="t" placeholder="e.g. Meeting with Prof. Sharman moved to Thursday 4pm, bring AtlasBench results"></textarea>
@@ -128,6 +140,10 @@
     <section>
       <h2>Logins <b id="n-logins"></b></h2>
       <ul class="list" id="logins"></ul>
+    </section>
+    <section id="netsec" hidden>
+      <h2>Phone &amp; network</h2>
+      <div id="net" style="padding:12px 16px"></div>
     </section>
   </aside>
 </main>
@@ -191,6 +207,9 @@ async function refresh() {
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.fill !== undefined) { document.querySelector("[data-mode=chat]").click(); const t = $("#t"); t.value = b.dataset.fill; t.focus(); t.setSelectionRange(t.value.length, t.value.length); return; }
+  if (b.dataset.hotspot) { b.disabled = true; b.textContent = b.dataset.hotspot === "on" ? "Starting hotspot..." : "Stopping..."; try { await api("/network/hotspot", { method: "POST", body: JSON.stringify({ on: b.dataset.hotspot === "on" }) }); } catch (err) { add("travo", `<p class="err">${esc(err.message)}</p>`); } network(); return; }
+  if (b.dataset.netqr !== undefined) { $("#net").insertAdjacentHTML("beforeend", `<img src="/network/qr?what=${encodeURIComponent(b.dataset.netqr)}" alt="QR code">`); return; }
   if (b.id === "logout") {
     await fetch("/logout", { method: "POST" });
     location.href = "/login";
@@ -371,6 +390,19 @@ async function logins() {
       + `<li><div class="main"><input class="repo" id="lsite" placeholder="Site or app, e.g. Netflix" style="width:100%"><input class="repo" id="luser" placeholder="Username or email" style="width:100%;margin-top:6px"><input class="repo" id="lpass" type="password" placeholder="Password" autocomplete="off" style="width:100%;margin-top:6px"><input class="repo" id="lnotes" placeholder="Notes (optional)" style="width:100%;margin-top:6px"></div><button class="mini yes" data-addlogin="1">Save login</button></li>`;
 }
 
+async function network() {
+  let n;
+  try { n = await (await api("/network")).json(); } catch { $("#netsec").hidden = true; return; }
+  $("#netsec").hidden = false;
+  const addrs = Object.entries(n.addresses || {});
+  let html = addrs.length ? `<div class="meta">Open on your phone:</div>` + addrs.map(([label, url]) =>
+    `<div class="row"><span>${esc(label)}</span><span><a href="${esc(url)}" target="_blank" rel="noopener">open</a> &nbsp;<button class="mini" data-netqr="${esc(label)}">QR</button></span></div>`).join("")
+    : `<div class="empty">Run the phone setup to get an address, or turn the hotspot on below.</div>`;
+  html += `<div class="train" style="margin-top:10px"><button class="mini ${n.hotspot ? "no" : "yes"}" data-hotspot="${n.hotspot ? "off" : "on"}">${n.hotspot ? "Turn hotspot off" : "Turn hotspot on (phone joins, no internet)"}</button></div>`;
+  if (n.hotspot) html += `<div class="meta" style="margin-top:8px">Wi-Fi <b>${esc(n.hotspot_ssid)}</b> &middot; <b style="font-family:var(--mono)">${esc(n.hotspot_pass || "")}</b> <button class="mini" data-netqr="wifi">Wi-Fi QR</button></div>`;
+  $("#net").innerHTML = html;
+}
+
 async function documents() {
   const v = await (await api("/vault")).json();
   $("#n-docs").textContent = v.open ? v.documents.length || "" : "locked";
@@ -499,7 +531,7 @@ $("#t").addEventListener("keydown", (e) => {
   e.target.value = history[at] ?? "";
 });
 $("#t").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
-health(); refresh(); system().catch(() => {}); documents().catch(() => {}); people().catch(() => {}); logins().catch(() => {});
+health(); refresh(); system().catch(() => {}); documents().catch(() => {}); people().catch(() => {}); logins().catch(() => {}); network().catch(() => {});
 api("/agent").then((r) => r.json()).then(({ id }) => {
   if (!id) return;
   currentJob = id;

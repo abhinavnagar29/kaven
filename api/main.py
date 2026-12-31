@@ -623,6 +623,92 @@ def turn_on_sandbox() -> dict:
         raise HTTPException(409, str(exc)) from exc
 
 
+# ---------- phone & network, from the laptop's own page (ADR 050) ----------
+
+def _laptop_only(request: Request) -> None:
+    _from_our_page(request)
+    if request.url.hostname not in LAPTOP:
+        raise HTTPException(403, "This can only be done on the laptop itself.")
+
+
+def _sh(*args: str, timeout: float = 15) -> str:
+    try:
+        return subprocess.run(args, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _network_state() -> dict:
+    active = _sh("nmcli", "-t", "-f", "NAME", "connection", "show", "--active").split("\n")
+    hotspot = "travo-hotspot" in active
+    lan = ""
+    for line in _sh("ip", "-4", "-o", "addr", "show", "up").splitlines():
+        p = line.split()
+        if len(p) > 3 and p[1].startswith(("wl", "en", "eth")) and not p[3].startswith(("10.42.", "172.16.")):
+            lan = p[3].split("/")[0]
+            break
+    ts = ""
+    try:
+        import json as _j
+        d = _j.loads(_sh("tailscale", "status", "--json", timeout=6) or "{}")
+        if d.get("BackendState") == "Running":
+            ts = (d.get("Self") or {}).get("DNSName", "").rstrip(".")
+    except Exception:  # noqa: BLE001
+        pass
+    door = systemd_active("travo-phone")
+    addr = {}
+    if hotspot:
+        addr["hotspot"] = "https://10.42.0.1:8443/phone"
+    if lan and door:
+        addr["same Wi-Fi"] = f"https://{lan}:8443/phone"
+    if ts:
+        addr["anywhere (Tailscale)"] = f"https://{ts}/phone"
+    return {"hotspot": hotspot, "phone_door": door, "addresses": addr}
+
+
+def systemd_active(unit: str) -> bool:
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
+
+
+@app.get("/network", dependencies=[Depends(_laptop_only)])
+def network() -> dict:
+    out = _network_state()
+    if out["hotspot"]:
+        out["hotspot_ssid"] = "TRAVO"
+        out["hotspot_pass"] = _sh("nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "travo-hotspot")
+    return out
+
+
+class HotspotToggle(BaseModel):
+    on: bool
+
+
+@app.post("/network/hotspot", dependencies=[Depends(_laptop_only)])
+def toggle_hotspot(body: HotspotToggle) -> dict:
+    out = _sh("bash", "ops/travo", "hotspot", *([] if body.on else ["off"]), timeout=50)
+    if body.on and not _network_state()["hotspot"]:
+        raise HTTPException(409, (out.splitlines()[-1] if out else "the hotspot did not start") or "the hotspot did not start")
+    return network()
+
+
+@app.get("/network/qr", dependencies=[Depends(_laptop_only)])
+def network_qr(what: str) -> Response:
+    state = _network_state()
+    if what == "wifi":
+        if not state["hotspot"]:
+            raise HTTPException(409, "the hotspot is off")
+        pw = _sh("nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", "travo-hotspot")
+        text = f"WIFI:S:TRAVO;T:WPA;P:{pw};;"
+    elif what in state["addresses"]:
+        text = state["addresses"][what]
+    else:
+        raise HTTPException(422, "no such thing to show")
+    png = subprocess.run(["qrencode", "-o", "-", "-s", "6", "-m", "2", text], capture_output=True, timeout=10).stdout
+    if not png:
+        raise HTTPException(503, "qrencode is not installed")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 class TerminalCommand(BaseModel):
     command: str = Field(min_length=1, max_length=20_000)
 
