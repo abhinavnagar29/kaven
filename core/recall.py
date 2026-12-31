@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from brain.providers import GenerationParams, Message, ModelProvider
 from core.profile import core_profile, is_about_me
-from core.search import Index
+from core.search import HybridIndex
 from memory.schema.models import Memory, Person, Project, Task
 
 _LABELS = re.compile(r"^(task|project|person|memory): |; (status \w+|priority \d|due (?=\d)|project (?=\S)|with |notes: |purpose: |deadline )")
@@ -96,8 +96,8 @@ def retrieve(session: Session, question: str, today: date | None = None) -> list
         everything.append(("M", "memories", str(m.id), f"memory: {m.content}" + (f" (project {projects[m.project_id]})" if m.project_id in projects else "")))
 
     # Labels such as "status" and "priority" are ours, not his words, so they are not searched.
-    index = Index(_LABELS.sub(" ", text) for _, _, _, text in everything)
-    matches = [n for n, _ in index.search(" ".join(keywords(question)), MAX_RECORDS)]
+    index = HybridIndex(_LABELS.sub(" ", text) for _, _, _, text in everything)
+    matches = [n for n, _ in index.search(" ".join(keywords(question)), MAX_RECORDS, semantic_query=question)]
     records, count = [], Counter()
     for n in list(dict.fromkeys(due + matches))[:MAX_RECORDS]:
         letter, table, key, text = everything[n]

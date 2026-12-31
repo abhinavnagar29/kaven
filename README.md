@@ -19,7 +19,7 @@ tests in under 30 seconds. The real project changed only after one click.
 | **C++ engine** against llama.cpp, Qwen3 4B on the processor | 13.7 and 12.6 tokens/s; equally close to the exact result; 89,682 tokens split identically |
 | **Gateway** with the main model down | 200 of 200 requests answered |
 | **Search** on 84,577 real documents | 1 ms median; with typing mistakes, 38.3% found first instead of 29.5% |
-| **Tests** | 783, and 28 recorded runs that must replay exactly |
+| **Tests** | 789, and 28 recorded runs that must replay exactly |
 
 How: [evals](evals/agent/run.py), [sandbox](sandbox/README.md), [engine](engine/README.md), [search](evals/search/run.py).
 
@@ -56,6 +56,7 @@ model, so the ranges are wide. Fine-tuning made no measurable difference to the 
 - **Documents.** Aadhaar, PAN and others in an encrypted vault that no model ever sees.
 - **Logins.** Site passwords in the same vault. Kaven signs in the way a page offers -- a saved password (never seen by any model), "Continue with Google" in your own Chrome, or an email link -- and stops at payment.
 - **People.** Add, edit and remove the people in your world from a panel, so Kaven can answer about them.
+- **Memory and search.** BM25 keyword recall that forgives typos; an optional semantic layer (hybrid, RRF via a local ONNX model) for when your words differ from the note — off by default because, measured, BM25 wins on lexical queries ([ADR 051](docs/adr/051-hybrid-search.md)).
 - **New tools.** Writes what it lacks, tests it, and keeps it.
 
 <img src="docs/images/phone.png" width="520" alt="The phone page: hotels nearby, and a saved trip without internet">

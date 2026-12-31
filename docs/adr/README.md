@@ -55,6 +55,7 @@ code is shaped the way it is. Read them in any order; this index groups them by 
 
 - [ADR 014](014-live-web-search.md) — Live web search through a search API, with the answer written by the local model.
 - [ADR 034](034-own-search.md) — A hand-written BM25 index with spelling correction for recall.
+- [ADR 051](051-hybrid-search.md) — Optional semantic layer fused with BM25 (RRF); measured, off by default.
 - [ADR 035](035-file-powers.md) — Finding, converting and editing files.
 - [ADR 036](036-controlling-the-computer.md) — Installing apps and changing settings from data, not guesses.
 - [ADR 045](045-a-browser-like-a-person.md) — The agent uses a real browser the way a person does.

@@ -25,6 +25,9 @@ dependencies = [
     "google-auth-httplib2>=0.2",
 ]
 
+[project.optional-dependencies]
+hybrid = ["fastembed>=0.3"]  # semantic half of search (ADR 051); BM25 works without it
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",

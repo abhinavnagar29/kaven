@@ -124,3 +124,53 @@ class Index:
         best = np.argpartition(-scores, top - 1)[:top]
         best = best[np.lexsort((best, -scores[best]))]
         return [(int(n), float(scores[n])) for n in best if scores[n] > 0]
+
+
+def rrf(rankings: list[list[int]], k: int = 60) -> list[int]:
+    """Reciprocal-rank fusion: combine several ranked lists of document numbers into one, best first.
+    A document ranked near the top of any list rises; one near the top of several rises most."""
+    from collections import defaultdict
+    score: dict[int, float] = defaultdict(float)
+    for ranked in rankings:
+        for rank, doc in enumerate(ranked):
+            score[doc] += 1.0 / (k + rank + 1)
+    return sorted(score, key=lambda d: -score[d])
+
+
+class HybridIndex:
+    """BM25 (words) fused with semantic similarity (meaning) via RRF. Semantic is optional (core/embed):
+    if embeddings are not available, this behaves exactly like a plain BM25 Index (ADR 051)."""
+
+    def __init__(self, documents: Iterable[str]) -> None:
+        self.docs = list(documents)
+        self.index = Index(self.docs)
+        self._vecs: np.ndarray | None | bool = None  # None = not tried, False = unavailable, else the matrix
+
+    @property
+    def size(self) -> int:
+        return self.index.size
+
+    def _vectors(self) -> "np.ndarray | bool":
+        if self._vecs is None:
+            from core import embed
+            vs = embed.embed(self.docs) if embed.available() else None
+            if not vs:
+                self._vecs = False
+            else:
+                m = np.asarray(vs, dtype=np.float32)
+                self._vecs = m / (np.linalg.norm(m, axis=1, keepdims=True) + 1e-9)
+        return self._vecs
+
+    def search(self, query: str, top: int = 10, fuzzy: bool = True, semantic_query: str | None = None) -> list[tuple[int, float]]:
+        pool = max(top * 5, 50)
+        bm = self.index.search(query, top=pool, fuzzy=fuzzy)
+        vecs = self._vectors()
+        from core import embed
+        qv = embed.embed([semantic_query or query]) if vecs is not False else None
+        if vecs is False or not qv:
+            return bm[:top]
+        q = np.asarray(qv[0], dtype=np.float32)
+        sims = vecs @ (q / (np.linalg.norm(q) + 1e-9))
+        sem = [int(i) for i in np.argsort(-sims)[:pool] if sims[i] > 0.3]
+        fused = rrf([[d for d, _ in bm], sem])
+        return [(d, float(len(fused) - r)) for r, d in enumerate(fused[:top])]

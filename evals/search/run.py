@@ -16,7 +16,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core.search import Index
+import sys
+
+from core.search import HybridIndex, Index
 
 QUESTIONS = 2000
 NEAR = {"q": "wa", "w": "qes", "e": "wrd", "r": "etf", "t": "ryg", "y": "tuh", "u": "yij", "i": "uok", "o": "ipl", "p": "ol", "a": "qsz",
@@ -66,7 +68,13 @@ def measure(search, questions: list[str], answers: list[int]) -> dict:
 
 
 def main() -> None:
+    hybrid = "--hybrid" in sys.argv
+    if hybrid:
+        import os; os.environ["TRAVO_HYBRID"] = "1"
+    cap = next((int(a) for a in sys.argv if a.isdigit()), 0)  # optional: cap docs for a quick hybrid run
     pairs, rng = catalogue(), random.Random(7)
+    if cap:
+        pairs = rng.sample(pairs, min(cap, len(pairs)))
     documents = [d for _, d in pairs]
     print(f"{len(documents):,} documents")
     answers = rng.sample(range(len(pairs)), QUESTIONS)
@@ -81,6 +89,10 @@ def main() -> None:
         for method, fuzzy in (("BM25", False), ("BM25 + correction", True)):
             row = rows[f"{method}, {asked}"] = measure(lambda q: [n for n, _ in index.search(q, 10, fuzzy)], questions, answers)
             print(f"{method + ', ' + asked:34}{row['recall@1']:9.1%}{row['recall@10']:10.1%}{row['mrr@10']:8.3f}{row['p50_ms']:8.1f}{row['p95_ms']:8.1f}")
+        if hybrid:
+            hi = HybridIndex(documents)
+            row = rows[f"Hybrid (BM25+semantic), {asked}"] = measure(lambda q: [n for n, _ in hi.search(q, 10, True, semantic_query=q)], questions, answers)
+            print(f"{'Hybrid (BM25+semantic), ' + asked:34}{row['recall@1']:9.1%}{row['recall@10']:10.1%}{row['mrr@10']:8.3f}{row['p50_ms']:8.1f}{row['p95_ms']:8.1f}")
     out = Path(__file__).parent / "result.json"
     out.write_text(json.dumps({"when": datetime.now().isoformat(timespec="seconds"), "documents": len(documents), "questions": QUESTIONS,
                                "build_seconds": round(built, 1), "rows": rows}, indent=1))
