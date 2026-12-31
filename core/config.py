@@ -88,8 +88,13 @@ class Settings(BaseSettings):
                 )
         return self
 
+    database_url_override: str = ""  # a full Postgres URL (e.g. Neon) for the cloud; empty = build from the parts
+
     @property
     def database_url(self) -> str:
+        if self.database_url_override:
+            u = self.database_url_override
+            return u.replace("postgresql://", "postgresql+psycopg://", 1) if u.startswith("postgresql://") and "+psycopg" not in u else u.replace("postgres://", "postgresql+psycopg://", 1)
         pw = quote_plus(self.db_password.get_secret_value())
         return f"postgresql+psycopg://{self.db_user}:{pw}@{self.db_host}:{self.db_port}/{self.db_name}"
 
