@@ -42,3 +42,7 @@ evals/results/*.json
 
 # cloud deployment secrets
 cloud/.env.cloud
+
+*.crt
+*.key
+*.ts.net.*
