@@ -12,6 +12,10 @@ if TYPE_CHECKING:
 
 def local_provider(s: "Settings") -> ModelProvider:
     """The model on this machine, from whichever server the settings name."""
+    if s.model_backend == "groq":
+        from brain.providers.llamacpp import GroqModelProvider
+        key = s.groq_api_key.get_secret_value() if s.groq_api_key else ""
+        return GroqModelProvider(key, s.model_name, s.model_timeout_s)
     if s.model_backend == "ollama":
         return OllamaProvider(s.model_base_url, s.model_name, s.model_timeout_s, s.model_context)
     return LlamaCppProvider(s.model_base_url, s.model_name, s.model_timeout_s)

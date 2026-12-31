@@ -1,4 +1,4 @@
-"""Streaming adapters for the outside models TRAVO may ask (ADR 013): Anthropic and DeepSeek.
+"""Streaming adapters for the outside models TRAVO may ask (ADR 013): Anthropic, DeepSeek and Groq (free, fast).
 
 Used through brain/gateway.py, and only for questions brain/router.py has decided are not personal. They
 yield text as it arrives, then one Usage. Plain HTTP, like every other adapter here: no vendor SDK.
@@ -123,7 +123,12 @@ class DeepSeekProvider(_Streaming):
         return choice.get("delta", {}).get("content") or ""
 
 
-PROVIDERS = {"anthropic": (AnthropicProvider, "claude-sonnet-5-5"), "deepseek": (DeepSeekProvider, "deepseek-chat")}
+class GroqProvider(DeepSeekProvider):  # same OpenAI-shaped API, different endpoint; free tier, very fast
+    name, url = "groq", "https://api.groq.com/openai/v1/chat/completions"
+
+
+PROVIDERS = {"anthropic": (AnthropicProvider, "claude-sonnet-5-5"), "deepseek": (DeepSeekProvider, "deepseek-chat"),
+             "groq": (GroqProvider, "llama-3.3-70b-versatile")}
 
 
 def external_provider(name: str, api_key: str) -> _Streaming:

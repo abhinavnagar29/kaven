@@ -1,0 +1,37 @@
+# TRAVO always-online. Bring up with:  docker compose --env-file .env.cloud up -d --build
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${TRAVO_DB_USER:-travo}
+      POSTGRES_PASSWORD: ${TRAVO_DB_PASSWORD:?set TRAVO_DB_PASSWORD in .env.cloud}
+      POSTGRES_DB: ${TRAVO_DB_NAME:-travo}
+    volumes:
+      - travo-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TRAVO_DB_USER:-travo}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  travo:
+    build:
+      context: ..
+      dockerfile: cloud/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env.cloud
+    environment:
+      TRAVO_DB_HOST: db
+      DB_DSN: "postgresql://${TRAVO_DB_USER:-travo}:${TRAVO_DB_PASSWORD}@db:5432/${TRAVO_DB_NAME:-travo}"
+    ports:
+      - "80:8000"       # a reverse proxy / Caddy can add HTTPS in front; or map 8000 and use Tailscale/Cloudflare
+    volumes:
+      - travo-data:/data
+
+volumes:
+  travo-db:
+  travo-data:

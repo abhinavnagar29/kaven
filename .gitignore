@@ -39,3 +39,6 @@ evals/results/*.json
 /worker/
 /memory/extract/
 /memory/retrieve/
+
+# cloud deployment secrets
+cloud/.env.cloud

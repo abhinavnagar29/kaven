@@ -93,3 +93,36 @@ class LlamaCppProvider:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+
+class GroqModelProvider(LlamaCppProvider):
+    """Groq as TRAVO's main model (ADR 048), for the cloud server when the laptop's own model is not there.
+    OpenAI-compatible, so it reuses the logic above with a clean payload (no llama.cpp-only fields)."""
+
+    def __init__(self, api_key: str, model: str, timeout_s: float = 60.0) -> None:
+        client = httpx.AsyncClient(base_url="https://api.groq.com/openai", timeout=timeout_s,
+                                   headers={"Authorization": f"Bearer {api_key}"})
+        super().__init__("https://api.groq.com/openai", model, timeout_s, client)
+
+    def _payload(self, messages: list[Message], params: GenerationParams, stream: bool) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "temperature": params.temperature,
+            "max_tokens": params.max_tokens,
+            "stream": stream,
+        }
+        if params.seed is not None:
+            body["seed"] = params.seed
+        if params.stop:
+            body["stop"] = params.stop
+        if params.json_schema is not None:  # Groq takes JSON mode, not a full schema
+            body["response_format"] = {"type": "json_object"}
+        return body
+
+    async def health(self) -> bool:
+        try:
+            resp = await self._client.get("/v1/models", timeout=8.0)
+            return resp.status_code == 200
+        except httpx.HTTPError:
+            return False

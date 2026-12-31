@@ -29,9 +29,9 @@ ALWAYS_ESCALATE = {"coding_hard", "current_info", "security_deep"}
 
 # Which provider handles which category, in preference order; the first with a configured key wins.
 CATEGORY_PROVIDERS: dict[str, tuple[str, ...]] = {
-    "coding_hard": ("anthropic", "deepseek"),
-    "current_info": ("anthropic", "deepseek"),
-    "security_deep": ("anthropic", "deepseek"),
+    "coding_hard": ("groq", "anthropic", "deepseek"),
+    "current_info": ("groq", "anthropic", "deepseek"),
+    "security_deep": ("groq", "anthropic", "deepseek"),
 }
 
 _CODING_WORDS = re.compile(

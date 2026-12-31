@@ -53,9 +53,11 @@ class Settings(BaseSettings):
     escalate_with_context: bool = False
     anthropic_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None  # free, fast cloud model (ADR 048); used on the server when the laptop is off
     # US dollars per million tokens, in and out, for the cost log. DeepSeek changes its prices: set yours if you use it.
     anthropic_price: tuple[float, float] | None = (2.0, 10.0)
     deepseek_price: tuple[float, float] | None = None
+    groq_price: tuple[float, float] | None = (0.0, 0.0)  # free tier
     tavily_api_key: SecretStr | None = None  # live web search (ADR 014)
     home_country: str = "in"  # two letters: which "Kedarnath" or "Malviya Nagar" he probably means
     # Google Maps Platform key with "Places API (New)" and "Routes API" switched on (ADR 040). Without it: OpenStreetMap,
@@ -92,8 +94,8 @@ class Settings(BaseSettings):
         return f"postgresql+psycopg://{self.db_user}:{pw}@{self.db_host}:{self.db_port}/{self.db_name}"
 
     def escalation_key(self, provider: str) -> str | None:
-        """The API key for an escalation provider ("anthropic" or "deepseek"), or None if unset."""
-        secret = {"anthropic": self.anthropic_api_key, "deepseek": self.deepseek_api_key}.get(provider)
+        """The API key for an escalation provider ("anthropic", "deepseek" or "groq"), or None if unset."""
+        secret = {"anthropic": self.anthropic_api_key, "deepseek": self.deepseek_api_key, "groq": self.groq_api_key}.get(provider)
         return secret.get_secret_value() if secret else None
 
 

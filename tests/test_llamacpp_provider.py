@@ -70,3 +70,20 @@ async def test_unreachable_server_reports_unhealthy():
         raise httpx.ConnectError("refused")
 
     assert await provider_with(handler).health() is False
+
+
+async def test_groq_backend_sends_a_clean_openai_payload_with_auth(monkeypatch):
+    import httpx
+    from brain.providers.llamacpp import GroqModelProvider
+    from brain.providers.base import GenerationParams, Message
+    seen = {}
+
+    async def handler(request):
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}})
+    p = GroqModelProvider("gsk_test", "llama-3.3-70b-versatile")
+    p._client = httpx.AsyncClient(base_url="https://api.groq.com/openai", transport=httpx.MockTransport(handler), headers={"Authorization": "Bearer gsk_test"})
+    out = await p.generate([Message("user", "hey")], GenerationParams(json_schema={"a": 1}))
+    assert out.text == "hi" and seen["auth"] == "Bearer gsk_test"
+    assert "chat_template_kwargs" not in seen["body"] and seen["body"]["response_format"] == {"type": "json_object"}

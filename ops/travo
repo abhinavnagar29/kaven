@@ -238,6 +238,32 @@ Sites you allowed: $("$PY" -c "from core import chrome; print(', '.join(sorted(c
 END
 }
 
+hotspot() {  # the laptop becomes the Wi-Fi: the phone joins it and reaches TRAVO with no internet at all
+    [ -n "$(setting AUTH_PASSWORD "")" ] || fail "First set TRAVO_AUTH_PASSWORD in .env."
+    [ -f "$HOME_DIR/phone/server.key" ] || fail "Run 'ops/travo phone' once first; it makes the certificate the phone trusts."
+    local dev pass; dev=$(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')
+    [ -n "$dev" ] || fail "No Wi-Fi card found."
+    if [ "${1:-}" = off ]; then
+        nmcli connection down travo-hotspot >/dev/null 2>&1 || true
+        nmcli device connect "$dev" >/dev/null 2>&1 || true
+        echo "Hotspot off. Back on your usual Wi-Fi (if one is in range)."; return
+    fi
+    if ! nmcli -t -f NAME connection show 2>/dev/null | grep -qx travo-hotspot; then
+        pass=$(openssl rand -base64 9 | tr -dc 'A-Za-z0-9' | cut -c1-10)
+        nmcli connection add type wifi ifname "$dev" con-name travo-hotspot autoconnect no ssid TRAVO             802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared             wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$pass" >/dev/null || fail "Could not create the hotspot."
+    fi
+    pass=$(nmcli -s -g 802-11-wireless-security.psk connection show travo-hotspot)
+    grep -q "^TRAVO_PHONE_DOOR=on" .env.linux || echo "TRAVO_PHONE_DOOR=on" >> .env.linux
+    nmcli connection up travo-hotspot >/dev/null 2>&1 || fail "Could not start the hotspot (another Wi-Fi may be holding the card)."
+    systemctl --user is-active travo-phone >/dev/null 2>&1 || phone_door
+    say "Laptop hotspot is ON. On the phone, no internet needed:"
+    echo "  1. Join Wi-Fi network:  TRAVO"
+    echo "     Password:            $pass"
+    echo "  2. Open:                https://10.42.0.1:8443/phone"
+    command -v qrencode >/dev/null && echo "(scan to join the Wi-Fi:)" && qrencode -t ANSIUTF8 -m 1 "WIFI:S:TRAVO;T:WPA;P:$pass;;"
+    echo "Turn it off and rejoin normal Wi-Fi:  ops/travo hotspot off"
+}
+
 sandbox_on() {  # from the desktop or a terminal; Ubuntu asks for the password in its own window
     local text ok=0; text=$("$PY" -c "
 from core import sandbox
@@ -283,11 +309,12 @@ case "${1:-}" in
     close) close_page ;;
     shortcut) shortcut ;;
     sandbox) sandbox_on ;;
+    hotspot) hotspot "${2:-}" ;;
     chrome) in_chrome "${2:-}" ;;
     setup|start|stop|status|away) "$1" ;;
     phone) phone "${2:-}" ;;
     logs) journalctl --user -u travo-api -n "${2:-80}" --no-pager ;;
     test) shift; "$PY" -m pytest -q -p no:cacheprovider "$@" ;;
     attack) "$PY" -m pytest -q -p no:cacheprovider tests/test_cell_attacks.py ;;
-    *) fail "usage: ops/travo setup | shortcut | sandbox | chrome [forget] | open | close | start | stop | status | phone [off] | away | logs | test | attack" ;;
+    *) fail "usage: ops/travo setup | shortcut | sandbox | hotspot [off] | chrome [forget] | open | close | start | stop | status | phone [off] | away | logs | test | attack" ;;
 esac
