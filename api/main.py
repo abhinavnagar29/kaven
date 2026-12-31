@@ -34,6 +34,7 @@ import importlib.util
 import json
 import os
 import re
+import httpx
 import subprocess
 import sys
 import tempfile
@@ -830,6 +831,37 @@ def phone_file(name: str) -> FileResponse:
         raise HTTPException(404)
     return FileResponse(ROOT / "ui" / "phone" / name, media_type=kinds[name],
                         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/phone"})  # it lives in /phone/, and also keeps /phone
+
+
+@app.get("/phone/map/{name}", include_in_schema=False)
+def phone_map_asset(name: str) -> FileResponse:
+    """Vendored map library (Leaflet), so the map works with no internet once it is cached."""
+    kinds = {"leaflet.js": "text/javascript", "leaflet.css": "text/css",
+             "marker-icon.png": "image/png", "marker-icon-2x.png": "image/png", "marker-shadow.png": "image/png"}
+    if name not in kinds:
+        raise HTTPException(404)
+    return FileResponse(ROOT / "ui" / "phone" / "map" / name, media_type=kinds[name],
+                        headers={"Cache-Control": "public, max-age=31536000"})
+
+
+@app.get("/phone/tiles/{z}/{x}/{y}.png", include_in_schema=False)
+async def map_tile(z: int, x: int, y: int) -> Response:
+    """Map tiles from OpenStreetMap, cached on disk here. The phone caches them again, so a saved trip's area
+    shows with no internet. Free, no key, no account (ADR 049)."""
+    if not (0 <= z <= 19 and 0 <= x < 2**z and 0 <= y < 2**z):
+        raise HTTPException(404)
+    cached = Path(get_settings().data_dir) / "tiles" / str(z) / str(x) / f"{y}.png"
+    if not cached.is_file():
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                r = await client.get(f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                                     headers={"User-Agent": "TRAVO/1.0 (personal maps)"})
+                r.raise_for_status()
+                cached.write_bytes(r.content)
+        except httpx.HTTPError as exc:
+            raise HTTPException(502, "map tile could not be fetched") from exc
+    return FileResponse(cached, media_type="image/png", headers={"Cache-Control": "public, max-age=31536000"})
 
 
 @app.get("/for-phone")

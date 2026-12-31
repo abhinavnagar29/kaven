@@ -531,3 +531,32 @@ def test_a_saved_password_question_is_answered_apart_never_by_the_model(client, 
     r = client.post("/chat", json={"messages": [{"role": "user", "content": "what is my netflix password"}]}).json()
     assert r["vault"]["answers"] == [{"field": "Netflix login", "value": "asha@x.com / s3cret-pw-99", "document": "Logins"}]
     assert client.provider.calls == []  # the model was never called
+
+
+def test_map_tiles_are_proxied_cached_and_served(client, monkeypatch, tmp_path):
+    import httpx
+    from core.config import get_settings
+    monkeypatch.setenv("TRAVO_DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    calls = {"n": 0}
+
+    class FakeClient:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, url, headers=None):
+            calls["n"] += 1
+            assert "tile.openstreetmap.org/13/20/30.png" in url and "TRAVO" in headers["User-Agent"]
+            return httpx.Response(200, content=b"\x89PNGfake", request=httpx.Request("GET", url))
+    monkeypatch.setattr("api.main.httpx.AsyncClient", FakeClient)
+    r = client.get("/phone/tiles/13/20/30.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == b"\x89PNGfake"
+    client.get("/phone/tiles/13/20/30.png")  # second time from disk cache, no new fetch
+    assert calls["n"] == 1
+    assert client.get("/phone/tiles/13/999999/30.png").status_code == 404  # out of range
+
+
+def test_map_library_is_served(client):
+    assert client.get("/phone/map/leaflet.js").status_code == 200
+    assert client.get("/phone/map/leaflet.css").status_code == 200
+    assert client.get("/phone/map/nope.js").status_code == 404
