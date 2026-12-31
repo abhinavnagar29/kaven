@@ -93,6 +93,12 @@ python -m evals.agent.run run --label mine          evaluate the model you have
 python -m evals.agent.run replay 4b-finetuned       did a change to the loop alter its behaviour? no model needed
 ```
 
+## Understand it in depth
+
+- [docs/architecture.md](docs/architecture.md) — the diagram, the rules the code keeps, a module-by-module map, and what happens to one message.
+- [docs/adr/README.md](docs/adr/README.md) — every design decision, grouped, with one line each on why.
+- Start with `core/agent.py` (the loop), then `sandbox/cell.c` (the boundary), then `evals/agent/run.py` (how it is measured).
+
 ## Where things are
 
 | | |
