@@ -43,6 +43,7 @@ evals/results/*.json
 # cloud deployment secrets
 cloud/.env.cloud
 
+# never commit TLS material
 *.crt
 *.key
 *.ts.net.*
