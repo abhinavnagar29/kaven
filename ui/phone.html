@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1013">
+<link rel="manifest" href="/phone/app.webmanifest">
+<link rel="icon" href="/phone/icon.svg">
+<link rel="apple-touch-icon" href="/phone/icon.png">
+<title>TRAVO</title>
+<style>
+  :root { --bg: #0e1013; --panel: #16191f; --line: #2a2f38; --ink: #eceae5; --dim: #9ba0a9; --accent: #d9a441; --good: #6fbf8b; --bad: #e07f70; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; padding: env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom)); }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px 6px; }
+  h1 { font: 700 18px ui-monospace, monospace; letter-spacing: .24em; margin: 0; } h1 b { color: var(--accent); }
+  #net { font-size: 13px; color: var(--dim); }
+  main { padding: 8px 18px; } section[hidden] { display: none; }
+  h2 { font-size: 20px; margin: 14px 0 4px; } p { margin: 4px 0 12px; } .dim { color: var(--dim); font-size: 14px; }
+  input, button, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; min-height: 48px; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input { width: 100%; } form { display: flex; gap: 8px; margin: 10px 0; } form input { flex: 1; min-width: 0; }
+  .go { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 650; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .grid > * { text-align: center; text-decoration: none; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px 6px; min-height: 48px; font-size: 15px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .card.mine { background: none; color: var(--dim); } .card a { color: var(--accent); }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); } .row:last-child { border: 0; }
+  .row a { color: var(--accent); text-decoration: none; white-space: nowrap; padding: 4px 0; } .row small { color: var(--dim); display: block; }
+  canvas { width: 100%; height: 300px; border: 1px solid var(--line); border-radius: 14px; background: #11141a; touch-action: none; }
+  nav { position: fixed; inset: auto 0 0; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  nav button { flex: 1; border: 0; background: none; color: var(--dim); font-size: 14px; padding: 10px 0; } nav button[aria-pressed=true] { color: var(--accent); font-weight: 650; }
+  .bad { color: var(--bad); } .secret { font: 600 20px ui-monospace, monospace; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<header><h1>TRAV<b>O</b></h1><span id="net"></span></header>
+<main>
+  <section id="ask">
+    <div id="sent"></div>
+    <form id="f"><input id="q" placeholder="Ask me anything" autocomplete="off" enterkeyhint="send"><button class="go">Ask</button></form>
+    <p class="dim">Near you, with your phone's GPS:</p>
+    <div class="grid" id="near"></div>
+    <div id="log"></div>
+  </section>
+  <section id="go" hidden>
+    <h2>Where to?</h2>
+    <form id="nav"><input id="to" placeholder="Hampi, or a hotel's name" autocomplete="off"><button class="go">Go</button></form>
+    <div class="grid" id="by"></div>
+    <p class="dim">Google Maps opens and guides you with voice. Before a trip, download the area there too (your picture &rsaquo; Offline maps): then it also navigates without internet.</p>
+    <h2>Open an app</h2>
+    <div class="grid" id="apps"></div>
+  </section>
+  <section id="trip" hidden>
+    <h2>Trip without internet</h2>
+    <p class="dim">Save a place while you have internet. Later your GPS and this page work alone, in the mountains too.</p>
+    <form id="make"><input id="place" placeholder="Place, like Kedarnath" autocomplete="off"><select id="km" aria-label="Distance"><option value="5">5 km</option><option value="10" selected>10 km</option><option value="25">25 km</option></select><button class="go">Save</button></form>
+    <div id="saved"></div>
+  </section>
+  <section id="papers" hidden>
+    <h2>My documents</h2>
+    <p class="dim">They stay encrypted on your laptop. Nothing is kept on this phone.</p>
+    <div id="vault"></div>
+  </section>
+</main>
+<nav id="tabs"><button data-tab="ask">Ask</button><button data-tab="go">Go</button><button data-tab="trip">Trip</button><button data-tab="papers">Documents</button></nav>
+<script>
+const $ = (s) => document.querySelector(s);
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const linked = (text) => text.split(/(https?:\/\/\S+)/).map((t, i) => i % 2 ? make("a", { href: t, target: "_blank", rel: "noopener", textContent: t.includes("/dir/") ? "Navigate" : t.includes("google.com/maps") ? "Open map" : new URL(t).hostname.replace("www.", "") }) : t);
+const KINDS = { hotels: "Hotels", restaurants: "Food", sights: "Sights", hospitals: "Hospital", fuel: "Fuel", atms: "ATM", toilets: "Toilets", pharmacies: "Medicine", police: "Police" };
+let position = null, trip = null, turns = [];
+
+// ---------- which tab, and whether the laptop can be reached ----------
+function show(tab) {
+  for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== tab;
+  for (const b of $("#tabs").children) b.setAttribute("aria-pressed", b.dataset.tab === tab);
+  if (tab === "trip") { locate().then(drawTrip, drawTrip); }
+  if (tab === "papers") papers();
+  scrollTo(0, 0);
+}
+$("#tabs").onclick = (e) => e.target.dataset.tab && show(e.target.dataset.tab);
+
+async function api(path, options = {}) {
+  const r = await fetch(path, { ...options, headers: { "Content-Type": "application/json", ...options.headers } });
+  if (r.status === 401) { location.href = "/login"; throw new Error("Log in first."); }
+  if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).detail || r.statusText), { status: r.status });
+  return r;
+}
+let reachable = false;
+async function check() {
+  try { reachable = (await fetch("/health", { signal: AbortSignal.timeout(6000) })).ok; } catch { reachable = false; }
+  $("#net").textContent = reachable ? "connected to your laptop" : "no connection: saved trip works";
+  if (!reachable || document.hidden) return;
+  try {
+    for (const x of await (await api("/for-phone")).json())
+      $("#sent").append(make("a", { className: "card go", href: x.url, target: "_blank", rel: "noopener", style: "display:block;text-decoration:none", textContent: `${x.title} (from your laptop: tap to open)`, onclick() { this.remove(); } }));
+  } catch { /* next time */ }
+}
+
+function locate() {
+  return new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition((p) => ok(position = [p.coords.latitude, p.coords.longitude]), () => position ? ok(position) : no(new Error("I could not find where you are. Turn on location for this page.")), { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }) : no(new Error("This phone gives no location.")));
+}
+
+// ---------- ask ----------
+async function ask(text) {
+  const card = make("div", { className: "card", textContent: "..." });
+  $("#log").prepend(make("div", { className: "card mine", textContent: text }));
+  $("#log").prepend(card);
+  try {
+    if (/\b(near|nearby|around|here|navigate|directions?|route|reach|how far)\b/i.test(text)) await locate().catch(() => {});
+    const messages = [...turns.slice(-6), { role: "user", content: text }];
+    const r = await api("/chat", { method: "POST", body: JSON.stringify({ messages, position: position ? position.map((n) => n.toFixed(5)).join(",") : "" }) });
+    if (r.headers.get("content-type").includes("json")) {
+      const d = await r.json();
+      if (d.vault) { card.textContent = "That is in your documents."; show("papers"); return; }
+      return follow(d.agent_job, card);
+    }
+    const reader = r.body.getReader(), decoder = new TextDecoder();
+    let all = "";
+    for (;;) { const { done, value } = await reader.read(); if (done) break; all += decoder.decode(value, { stream: true }); card.textContent = all; }
+    card.replaceChildren(...linked(all));
+    turns.push({ role: "user", content: text }, { role: "assistant", content: all.slice(0, 4000) || "..." });
+  } catch (e) { card.replaceChildren(make("span", { className: "bad", textContent: reachable ? e.message : "Your laptop cannot be reached. The Trip tab works without it." })); }
+}
+async function follow(id, card) {  // a job on the laptop: watch it, and approve its steps from here
+  const job = await (await api(`/agent/${id}`)).json();
+  if (job.status === "waiting" && job.pending) {
+    const answer = (approve) => api(`/agent/${id}/approval`, { method: "POST", body: JSON.stringify({ step: job.pending.step, approve }) }).then(() => follow(id, card));
+    return card.replaceChildren(`TRAVO wants to do this on your laptop:\n\n${job.pending.description}\n\n`, make("button", { className: "go", textContent: "Approve", onclick: () => answer(true) }), " ", make("button", { textContent: "No", onclick: () => answer(false) }));
+  }
+  if (["running", "waiting"].includes(job.status)) { card.textContent = `Working on it: ${job.activity || "starting"}`; return setTimeout(() => follow(id, card).catch(() => {}), 1500); }
+  card.replaceChildren(...linked(job.result));
+}
+$("#f").onsubmit = (e) => { e.preventDefault(); const t = $("#q").value.trim(); if (t) { $("#q").value = ""; ask(t); } };
+for (const [kind, name] of Object.entries(KINDS)) $("#near").append(make("button", { textContent: name, onclick: () => reachable ? ask(`${kind} near me within 3 km`) : show("trip") }));
+
+// ---------- go ----------
+const maps = (to, by) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}&travelmode=${by}`;
+$("#nav").onsubmit = (e) => { e.preventDefault(); if ($("#to").value.trim()) open(maps($("#to").value.trim(), "driving"), "_blank"); };
+for (const [name, by] of [["Walk", "walking"], ["Train or bus", "transit"], ["Bike", "two-wheeler"]]) $("#by").append(make("button", { textContent: name, onclick: () => $("#to").value.trim() ? open(maps($("#to").value.trim(), by), "_blank") : $("#to").focus() }));
+for (const [name, url] of [["Maps", "https://www.google.com/maps"], ["WhatsApp", "https://wa.me/"], ["Phone", "tel:"], ["YouTube", "https://www.youtube.com"], ["UPI payment", "upi://pay"], ["Messages", "sms:"], ["Email", "mailto:"], ["Spotify", "https://open.spotify.com"], ["Emergency 112", "tel:112"]])
+  $("#apps").append(make("a", { textContent: name, href: url, ...(url.startsWith("http") ? { target: "_blank", rel: "noopener" } : {}) }));
+
+// ---------- trip ----------
+const store = (value) => new Promise((ok, no) => {
+  const r = indexedDB.open("travo", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("trip");
+  r.onerror = () => no(r.error);
+  r.onsuccess = () => { const t = r.result.transaction("trip", value ? "readwrite" : "readonly").objectStore("trip"), q = value ? t.put(value, "now") : t.get("now"); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); };
+});
+const rad = Math.PI / 180;
+function away([a, b], [c, d]) {
+  const h = Math.sin((c - a) * rad / 2) ** 2 + Math.cos(a * rad) * Math.cos(c * rad) * Math.sin((d - b) * rad / 2) ** 2;
+  const turn = Math.atan2(Math.sin((d - b) * rad) * Math.cos(c * rad), Math.cos(a * rad) * Math.sin(c * rad) - Math.sin(a * rad) * Math.cos(c * rad) * Math.cos((d - b) * rad)) / rad;
+  return { km: 12742 * Math.asin(Math.sqrt(h)), side: ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round((turn + 360) / 45) % 8] };
+}
+$("#make").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$("#place").value.trim()) return;
+  const b = e.submitter; b.disabled = true; b.textContent = "Saving";
+  try {
+    const start = await locate().then((p) => p.join(","), () => "");
+    trip = await (await api(`/trip?${new URLSearchParams({ place: $("#place").value, km: $("#km").value, start })}`)).json();
+    await store(trip); drawTrip();
+  } catch (err) { $("#saved").replaceChildren(make("p", { className: "bad", textContent: err.message })); }
+  b.disabled = false; b.textContent = "Save";
+};
+let picked = "hospitals";
+function drawTrip() {
+  if (!trip) return $("#saved").replaceChildren(make("p", { className: "dim", textContent: "No trip saved yet." }));
+  const here = position || [trip.where.lat, trip.where.lon], far = position && away(position, [trip.where.lat, trip.where.lon]);
+  const list = (trip.places[picked] || []).map((p) => ({ ...p, ...away(here, [p.lat, p.lon]) })).sort((a, b) => a.km - b.km);
+  const canvas = make("canvas"), choose = make("div", { className: "grid" });
+  for (const k of Object.keys(trip.places).filter((k) => trip.places[k].length)) choose.append(make("button", { textContent: `${KINDS[k] || k[0].toUpperCase() + k.slice(1)}`, className: k === picked ? "go" : "", onclick: () => { picked = k; drawTrip(); } }));
+  $("#saved").replaceChildren(
+    make("h2", { textContent: trip.where.name }),
+    make("p", { className: "dim", textContent: `Saved ${new Date(trip.made).toLocaleString()}. ${far ? `You are ${far.km.toFixed(1)} km away; it lies to the ${away(position, [trip.where.lat, trip.where.lon]).side}.` : "Turn on location to see distances from you."}` }),
+    canvas, make("p", { className: "dim", textContent: "Gold: you. Blue line: the road there. North is up." }), choose,
+    make("div", { className: "card", style: "white-space:normal" }, ...(list.length ? list.slice(0, 25).map((p) => make("div", { className: "row" }, make("span", {}, p.name, make("small", { textContent: `${p.km < 1 ? Math.round(p.km * 1000) + " m" : p.km.toFixed(1) + " km"} ${p.side}${p.kind ? " · " + p.kind : ""}` })),
+      make("span", {}, ...(p.phone ? [make("a", { href: `tel:${p.phone.split(/[;,]/)[0]}`, textContent: "Call" }), "  "] : []), make("a", { href: maps(`${p.lat},${p.lon}`, "driving"), target: "_blank", rel: "noopener", textContent: "Go" })))) : ["None on the map."])),
+    make("div", { className: "card" }, `Emergency: ${trip.emergency}\n\n${trip.weather ? "Weather when saved:\n" + trip.weather : ""}`));
+  drawMap(canvas, list);
+}
+function drawMap(canvas, list) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio, c = canvas.getContext("2d");
+  canvas.width = w * dpr; canvas.height = h * dpr; c.scale(dpr, dpr);
+  const centre = [trip.where.lat, trip.where.lon], near = position && away(position, centre).km < trip.km * 1.5;
+  const mid = near ? position : centre, scale = Math.min(w, h) / 2 / Math.max(1, near ? Math.min(trip.km, Math.max(1, list[4]?.km * 1.3 || 3)) : trip.km);
+  const at = ([a, b]) => [w / 2 + (b - mid[1]) * 111.32 * Math.cos(mid[0] * rad) * scale, h / 2 - (a - mid[0]) * 110.57 * scale];
+  if (trip.route) { c.strokeStyle = "#6c9ee8"; c.lineWidth = 3; c.beginPath(); trip.route.line.forEach((p, i) => c[i ? "lineTo" : "moveTo"](...at(p))); c.stroke(); }
+  c.font = "12px system-ui"; c.fillStyle = "#9ba0a9";
+  const used = [];
+  list.slice(0, 40).forEach((p, i) => {
+    const [x, y] = at([p.lat, p.lon]);
+    c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill();
+    if (i < 8 && !used.some(([a, b]) => Math.abs(a - x) < 90 && Math.abs(b - y) < 14)) { used.push([x, y]); c.fillText(p.name.slice(0, 18), x + 7, y + 4); }
+  });
+  if (position) { const [x, y] = at(position); c.fillStyle = "#d9a441"; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); }
+  const km = [0.2, 0.5, 1, 2, 5, 10, 25, 50].find((k) => k * scale > 50) || 50;
+  c.strokeStyle = c.fillStyle = "#eceae5"; c.lineWidth = 2; c.beginPath(); c.moveTo(14, h - 14); c.lineTo(14 + km * scale, h - 14); c.stroke(); c.fillText(`${km < 1 ? km * 1000 + " m" : km + " km"}`, 14, h - 20);
+}
+
+// ---------- documents ----------
+async function papers() {
+  const box = $("#vault");
+  if (!reachable) return box.replaceChildren(make("p", { textContent: "Your laptop cannot be reached, so they cannot be shown." }));
+  try {
+    const v = await (await api("/vault")).json();
+    if (!v.open) {
+      const input = make("input", { type: "password", placeholder: v.exists ? "Passphrase" : "Choose a passphrase (8 or more characters)", autocomplete: "off" }), form = make("form", {}, input, make("button", { className: "go", textContent: v.exists ? "Open" : "Make" }));
+      form.onsubmit = async (e) => { e.preventDefault(); try { await api("/vault/open", { method: "POST", body: JSON.stringify({ passphrase: input.value }) }); papers(); } catch (err) { form.after(make("p", { className: "bad", textContent: err.message })); } };
+      return box.replaceChildren(form);
+    }
+    const find = make("form", {}, make("input", { placeholder: "What is my PAN?", autocomplete: "off" }), make("button", { className: "go", textContent: "Show" })), out = make("div");
+    find.onsubmit = async (e) => {
+      e.preventDefault();
+      let q = find.firstChild.value; if (!/\bmy\b/i.test(q)) q = `my ${q}`;
+      const r = await api("/chat", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: q }] }) });
+      const d = r.headers.get("content-type").includes("json") ? await r.json() : {};
+      out.replaceChildren(...(d.vault?.answers.length ? d.vault.answers.map((a) => make("div", { className: "card" }, `${a.field} (${a.document})\n`, make("span", { className: "secret", textContent: a.value }))) : [make("p", { textContent: "That is not in your documents." })]));
+      setTimeout(() => out.replaceChildren(), 45000);
+    };
+    box.replaceChildren(find, out, ...v.documents.map((d) => make("div", { className: "card" }, `${d.name}\n${Object.entries(d.fields).map(([k, x]) => `${k}: ${x}`).join("\n")}`)), make("button", { textContent: "Lock", onclick: () => api("/vault/lock", { method: "POST" }).then(papers) }));
+  } catch (e) { box.replaceChildren(make("p", { className: "bad", textContent: e.message })); }
+}
+
+store().then((t) => { trip = t || null; }).catch(() => {}).finally(() => check().then(() => show(!reachable && trip ? "trip" : "ask")));
+setInterval(check, 8000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/phone/sw.js", { scope: "/phone" }).catch((e) => console.error("this page will not open without internet:", e));
+if (navigator.geolocation) navigator.permissions?.query({ name: "geolocation" }).then((p) => p.state === "granted" && navigator.geolocation.watchPosition((g) => { position = [g.coords.latitude, g.coords.longitude]; if (!$("#trip").hidden && trip) drawTrip(); }, () => {}, { enableHighAccuracy: true })).catch(() => {});
+</script>
+</body>
+</html>

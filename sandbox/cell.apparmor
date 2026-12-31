@@ -1,0 +1,8 @@
+# Ubuntu 23.10+ refuses unprivileged user namespaces unless a profile allows them. This one names cell and
+# allows only that; everything else about cell stays as it was. Installed by install-apparmor.sh.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile travo-cell /usr/local/bin/cell flags=(unconfined) {
+  userns,
+}

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "TRAVO in Chrome",
+  "version": "1.0",
+  "description": "Lets TRAVO, on this computer, work in its own tabs of your Chrome. It cannot touch your other tabs.",
+  "minimum_chrome_version": "125",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2DeshvoJ8rff1+LQv7dii/V7WAO3SKcrkF3C9f+/CjaIKXBVVXAShfGvKNT5SlE1WCi5kJPSaNwrw33tKWO3RjRP2SNz96BDajIsg2wG1Jj1Zf/vCBTh48YOmwySREN99JZdiyDGIzrvBr0aWjhcDXRXgJ1IYJdK++eRReE7ht0lHSOUwlvbtnC+2BKJ9qY9OxFLQC+udQeDni81V/1qYiliWu1Ixgc0qTj6HvpDc2ruMrHAlgGCJiZ+2zUXvEf9DAqEiMe3TsmZp/7eUexG8pN9WSwCzt2scB/CeHfzADyKLq7yrGUdP9x6ZjaR+QVFJ0B0qvwfBqbw2dLoF9KC0wIDAQAB",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icon.png"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}

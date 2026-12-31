@@ -1,0 +1,25 @@
+# PostgreSQL + pgvector for TRAVO. Bound to 127.0.0.1 only: nothing else on the network can reach it.
+# Start with ops/scripts/start-db.ps1 (it passes --env-file .env).
+name: travo
+services:
+  db:
+    image: pgvector/pgvector:pg18-trixie   # official pgvector image; one major version behind newest, for stability
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${TRAVO_DB_USER:-travo}
+      POSTGRES_PASSWORD: ${TRAVO_DB_PASSWORD:?Set TRAVO_DB_PASSWORD in .env}
+      POSTGRES_DB: ${TRAVO_DB_NAME:-travo}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    ports:
+      - "127.0.0.1:${TRAVO_DB_PORT:-5432}:5432"
+    volumes:
+      # Named volume inside Docker Desktop's WSL2 disk: faster and fewer permission problems than a D:\ bind mount.
+      # Backups go to TRAVO_DATA_DIR via ops/scripts/backup-db.ps1.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:

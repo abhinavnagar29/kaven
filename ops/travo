@@ -1,0 +1,293 @@
+#!/usr/bin/env bash
+# TRAVO on Linux.  ops/travo setup | sandbox | start | stop | status | phone [off] | away | logs | test | attack
+#
+# Programs and the database live in ~/.local/share/travo, because a dual-boot Windows drive cannot hold a
+# PostgreSQL data folder or a Python environment. Your own data stays in TRAVO_DATA_DIR.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+HOME_DIR="${TRAVO_HOME:-$HOME/.local/share/travo}"
+export UV_PROJECT_ENVIRONMENT="$HOME_DIR/venv" PYTHONDONTWRITEBYTECODE=1
+PY="$HOME_DIR/venv/bin/python"
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+setting() {  # a value from .env.linux, else .env, else the default
+    local value=""
+    for file in .env.linux .env; do
+        [ -f "$file" ] && value=$(sed -n "s/^TRAVO_$1=//p" "$file" | tail -1 | tr -d '\r') && [ -n "$value" ] && break
+    done
+    printf '%s' "${value:-$2}"
+}
+
+postgres_bin() {
+    local found
+    found=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
+    [ -n "$found" ] || fail "PostgreSQL is not installed: sudo apt install postgresql postgresql-16-pgvector"
+    printf '%s' "$found"
+}
+
+llama_server() {  # your own build, or the one inside Ollama
+    local path
+    for path in "$(setting LLAMA_SERVER_LINUX "")" "$(command -v llama-server || true)" /usr/local/lib/ollama/llama-server; do
+        [ -n "$path" ] && [ -x "$path" ] && printf '%s' "$path" && return
+    done
+    return 1
+}
+
+model() {
+    [ "$(setting MODEL_BACKEND ollama)" = llamacpp ] || return 0
+    systemctl --user -q is-active travo-model && return
+    systemctl --user reset-failed travo-model 2>/dev/null || true
+    local server gpu lib=() ; server=$(llama_server) || fail "llama-server was not found"
+    gpu=$(ls -d "$(dirname "$server")"/cuda_v12 "$(dirname "$server")"/cuda_v13 "$(dirname "$server")"/vulkan 2>/dev/null | head -1 || true)
+    [ -n "$gpu" ] && command -v nvidia-smi >/dev/null &&
+        lib=(-E "LD_LIBRARY_PATH=$(dirname "$server"):$gpu" -E "GGML_BACKEND_PATH=$(ls "$gpu"/libggml-*.so | head -1)")
+    # It keeps old prompts in memory, up to 8 GB by default: too much for a laptop.
+    local lean=(); LD_LIBRARY_PATH="$(dirname "$server")" "$server" --help 2>&1 | grep -q -- --cache-ram && lean=(--cache-ram "$(setting PROMPT_CACHE_MB 512)")
+    systemd-run --user -q --unit=travo-model -p Restart=always -p RestartSec=2 -p StartLimitBurst=5 -p StartLimitIntervalSec=600 \
+        "${lib[@]}" "$server" -m "$(setting DATA_DIR "")/models/$(setting MODEL_FILE "")" --host 127.0.0.1 --port 8080 \
+        -c "$(setting MODEL_CONTEXT 8192)" -ngl "$(setting GPU_LAYERS 99)" -np 1 --jinja "${lean[@]}"
+    for _ in $(seq 240); do curl -sf -o /dev/null http://127.0.0.1:8080/health && return; sleep .25; done
+    echo "the model is still loading; see: journalctl --user -u travo-model"
+}
+
+make_settings() {
+    [ -f .env.linux ] && return
+    local password data
+    password=$(setting DB_PASSWORD "")
+    [ -n "$password" ] && [ "$password" != "change-me" ] || password=$(openssl rand -hex 16)
+    data=$(readlink -m "$(setting DATA_DIR ../TRAVO-data)")
+    case "$data" in *:*) data=$(readlink -m ../TRAVO-data) ;; esac  # a Windows path from .env
+    # A GGUF file and a llama-server give the most control. Otherwise use whatever Ollama has.
+    local file backend=ollama url=http://127.0.0.1:11434 name=qwen3:4b
+    file=$(setting MODEL_FILE qwen3.5-4b-q4_k_m.gguf)
+    if [ -f "$data/models/$file" ] && llama_server >/dev/null; then
+        backend=llamacpp url=http://127.0.0.1:8080 name=${file%.gguf}
+    fi
+    (umask 077; cat > .env.linux <<END
+# Settings that differ on Linux. They win over .env. Never commit this file.
+TRAVO_DATA_DIR=$data
+TRAVO_DB_HOST=127.0.0.1
+TRAVO_DB_PORT=5433
+TRAVO_DB_NAME=travo
+TRAVO_DB_USER=travo
+TRAVO_DB_PASSWORD=$password
+TRAVO_MODEL_BACKEND=$backend
+TRAVO_MODEL_BASE_URL=$url
+TRAVO_MODEL_NAME=$name
+TRAVO_MODEL_FILE=$file
+TRAVO_API_HOST=127.0.0.1
+TRAVO_TLS_CERT_FILE=
+TRAVO_TLS_KEY_FILE=
+END
+    )
+    echo "wrote .env.linux"
+}
+
+database() {
+    local bin; bin=$(postgres_bin)
+    local port; port=$(setting DB_PORT 5433)
+    if [ ! -d "$HOME_DIR/pgdata" ]; then
+        "$bin/initdb" -D "$HOME_DIR/pgdata" -U travo -A scram-sha-256 -E UTF8 --locale=C.UTF-8 \
+            --pwfile=<(setting DB_PASSWORD "") >/dev/null
+        echo "created a database in $HOME_DIR/pgdata"
+    fi
+    "$bin/pg_ctl" -D "$HOME_DIR/pgdata" status >/dev/null && return
+    "$bin/pg_ctl" -D "$HOME_DIR/pgdata" -l "$HOME_DIR/postgres.log" -w \
+        -o "-p $port -c listen_addresses=127.0.0.1 -c unix_socket_directories=$HOME_DIR" start >/dev/null
+}
+
+migrate() {
+    PGPASSWORD=$(setting DB_PASSWORD "") psql -qAt -h 127.0.0.1 -p "$(setting DB_PORT 5433)" -U travo -d postgres \
+        -c "SELECT 1 FROM pg_database WHERE datname='travo'" | grep -q 1 ||
+        PGPASSWORD=$(setting DB_PASSWORD "") createdb -h 127.0.0.1 -p "$(setting DB_PORT 5433)" -U travo travo
+    "$PY" -m alembic upgrade head 2>&1 | grep -vE "Context impl|transactional DDL" || true
+}
+
+setup() {
+    command -v uv >/dev/null || fail "uv is not installed: https://docs.astral.sh/uv/"
+    say "Python packages"; uv sync -q
+    say "Sandbox"; make -s -C sandbox BUILD="$HOME_DIR/bin"
+    say "Settings"; make_settings
+    say "Database"; database; migrate
+    status
+}
+
+start() {
+    [ -x "$PY" ] && [ -f .env.linux ] || fail "Run ops/travo setup first."
+    local host port; host=$(setting API_HOST 127.0.0.1); port=$(setting API_PORT 8000)
+    if [ "$host" != 127.0.0.1 ] && [ -z "$(setting AUTH_PASSWORD "")" ]; then
+        fail "TRAVO_API_HOST opens TRAVO to your network, but TRAVO_AUTH_PASSWORD is empty. Set a password first."
+    fi
+    database; migrate; model
+    local tls=() cert key; cert=$(setting TLS_CERT_FILE ""); key=$(setting TLS_KEY_FILE "")
+    [ -f "$cert" ] && [ -f "$key" ] && [ "$host" != 127.0.0.1 ] && tls=(--ssl-certfile "$cert" --ssl-keyfile "$key")
+    if ! systemctl --user -q is-active travo-api; then
+        systemctl --user reset-failed travo-api 2>/dev/null || true
+        # systemd does what ops/scripts/watchdog.ps1 does on Windows: restart it if it dies, but not forever.
+        systemd-run --user -q --unit=travo-api --working-directory="$PWD" -p Restart=always -p RestartSec=2 \
+            -p StartLimitBurst=5 -p StartLimitIntervalSec=600 -E PYTHONDONTWRITEBYTECODE=1 \
+            "$PY" -m uvicorn api.main:app --host "$host" --port "$port" "${tls[@]}"
+    fi
+    phone_door
+    for _ in $(seq 60); do curl -sfk -o /dev/null "http${tls:+s}://127.0.0.1:$port/health" && break; sleep .25; done
+    status
+}
+
+stop() {
+    systemctl --user stop travo-phone travo-api travo-model 2>/dev/null || true
+    [ -d "$HOME_DIR/pgdata" ] && "$(postgres_bin)/pg_ctl" -D "$HOME_DIR/pgdata" -m fast stop >/dev/null 2>&1 || true
+    echo "stopped"
+}
+
+status() {
+    local port health; port=$(setting API_PORT 8000)
+    "$(postgres_bin)/pg_ctl" -D "$HOME_DIR/pgdata" status >/dev/null 2>&1 && echo "database  running" || echo "database  stopped"
+    health=$(curl -sk "http://127.0.0.1:$port/health" || true)
+    [ -n "$health" ] && echo "travo     http://127.0.0.1:$port  $health" || echo "travo     stopped"
+    # Ask from an ordinary session: an app with its own AppArmor exemption would give a rosier answer.
+    if systemd-run --user --wait -q --pipe -E HOME="$HOME" --working-directory="$PWD" "$PY" -c \
+        "from core import sandbox; raise SystemExit(not sandbox.isolated())" 2>/dev/null
+    then echo "sandbox   isolates code"; else echo "sandbox   off. Turn it on: ops/travo sandbox"; fi
+}
+
+phone_door() {  # opened and closed together with TRAVO, once the phone was set up
+    [ "$(setting PHONE_DOOR "")" = on ] && [ -f "$HOME_DIR/phone/server.key" ] || return 0
+    systemctl --user -q is-active travo-phone && return
+    systemctl --user reset-failed travo-phone 2>/dev/null || true
+    systemd-run --user -q --unit=travo-phone -p Restart=always -p RestartSec=2 -E TRAVO_HOME="$HOME_DIR" "$PY" "$PWD/ops/scripts/phone_door.py" serve "$(setting API_PORT 8000)"
+}
+
+phone() {  # the same Wi-Fi or hotspot: no account, and the phone needs no internet
+    [ -n "$(setting AUTH_PASSWORD "")" ] || fail "First set TRAVO_AUTH_PASSWORD in .env: from a phone, TRAVO never works without a password."
+    local name address hosts
+    if [ "${1:-}" = off ]; then
+        sed -i '/^TRAVO_PHONE_DOOR=/d' .env.linux; systemctl --user stop travo-phone 2>/dev/null || true
+        echo "closed: TRAVO is reachable only on this laptop"; return
+    fi
+    name="$(hostname | tr '[:upper:]' '[:lower:]').local"
+    # the Wi-Fi or cable's own address: a VPN such as Cloudflare WARP has another, which the phone cannot reach
+    address=$(ip -4 -o addr show up | awk '$2 ~ /^(wl|en|eth)/ { sub("/.*", "", $4); print $4; exit }')
+    [ -n "$address" ] || fail "The laptop is on no Wi-Fi. Connect it to your phone's hotspot, or both to one network, and run this again."
+    if [ -f "$HOME_DIR/phone/server.crt" ] && ! openssl x509 -in "$HOME_DIR/phone/server.crt" -noout -checkip "$address" | grep -q "does match"; then
+        echo "(a new network: the address by name still works; by number the phone will warn. To renew the certificate: rm $HOME_DIR/phone/* and run this again)"
+    fi
+    # its name, its address now, every address an iPhone hotspot can give it, and its own hotspot's
+    hosts="$name $address $(seq -f '172.20.10.%g' 2 14 | tr '\n' ' ') 10.42.0.1"
+    [ -f "$HOME_DIR/phone/server.key" ] || TRAVO_HOME="$HOME_DIR" "$PY" ops/scripts/phone_door.py make $hosts
+    sed -i '/^TRAVO_EXTRA_HOSTS=/d; /^TRAVO_PHONE_DOOR=/d' .env.linux
+    echo "TRAVO_EXTRA_HOSTS=$(echo $hosts | tr ' ' ',')" >> .env.linux; echo "TRAVO_PHONE_DOOR=on" >> .env.linux
+    systemctl --user stop travo-api travo-phone 2>/dev/null || true; start >/dev/null
+    say "TRAVO's address, on the same Wi-Fi or hotspot:  https://$name:8443/phone"
+    echo "If the name does not open, use the address:     https://$address:8443/phone"
+    command -v qrencode >/dev/null && qrencode -t ANSIUTF8 -m 1 "https://$name:8443/phone/trust.crt"
+    cat <<END
+Once, on the phone, so that GPS and working offline are allowed:
+  1. Scan the code (or open https://$name:8443/phone/trust.crt) and go on past the warning.
+  2. iPhone:  Settings > General > VPN & Device Management > TRAVO on my laptop > Install.
+              Then Settings > General > About > Certificate Trust Settings > switch it on.
+     Android: Settings > search for "CA certificate" > install the downloaded file.
+  3. Open https://$name:8443/phone, log in, and use Share > Add to Home Screen.
+Close it again:  ops/travo phone off          From anywhere in the world:  ops/travo away
+END
+}
+
+away() {  # from anywhere the phone has internet
+    [ -n "$(setting AUTH_PASSWORD "")" ] || fail "First set TRAVO_AUTH_PASSWORD in .env: from a phone, TRAVO never works without a password."
+    command -v tailscale >/dev/null || fail "This uses Tailscale, a private encrypted link between your own devices (free for personal use).
+1. Install it here:      curl -fsSL https://tailscale.com/install.sh | sh
+2. Sign in:              sudo tailscale up
+3. On the phone: install the Tailscale app and sign in with the same account.
+Then run ops/travo away again."
+    local name; name=$(tailscale status --json 2>/dev/null | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null) || true
+    [ -n "$name" ] || fail "Tailscale is installed but not signed in. Run: sudo tailscale up"
+    if ! grep -q "$name" .env.linux; then
+        sed -i '/^TRAVO_EXTRA_HOSTS=/d' .env.linux; echo "TRAVO_EXTRA_HOSTS=$name" >> .env.linux
+        systemctl --user stop travo-api 2>/dev/null || true; start >/dev/null
+    fi
+    tailscale serve --bg "$(setting API_PORT 8000)" >/dev/null 2>&1 || fail "Allow it once: sudo tailscale set --operator=\$USER   and turn on HTTPS certificates at login.tailscale.com/admin/dns. Then run this again."
+    say "On your phone open: https://$name/phone"
+    echo "In Chrome: menu, then 'Add to Home screen'. It works anywhere the phone has internet, while this laptop is on."
+    echo "Keep the laptop awake with its lid closed:  sudo sed -i 's/^#*HandleLidSwitch=.*/HandleLidSwitch=ignore/' /etc/systemd/logind.conf  (then restart it)"
+}
+
+notify() { notify-send -a TRAVO -i "$PWD/ui/phone/icon.png" "TRAVO" "$1" 2>/dev/null || true; }
+
+open_page() {  # what the desktop shortcut runs: nobody sees a terminal, so say everything in a notification
+    local port text; port=$(setting API_PORT 8000)
+    if ! curl -sfk -o /dev/null "http://127.0.0.1:$port/health"; then
+        notify "Starting. This takes about ten seconds."
+        if ! text=$(start 2>&1); then notify "Could not start: $(tail -2 <<<"$text")"; exit 1; fi
+    fi
+    curl -sfk -o /dev/null "http://127.0.0.1:$port/health" || { notify "It did not start. See: ops/travo logs"; exit 1; }
+    xdg-open "http://127.0.0.1:$port" >/dev/null 2>&1 &
+}
+
+close_page() { stop >/dev/null; notify "Stopped. The graphics card and memory are free again."; }
+
+in_chrome() {  # TRAVO in your own Chrome
+    if [ "${1:-}" = forget ]; then "$PY" -c "from core import chrome; chrome.forget_sites()"; echo "TRAVO will ask again for every site"; return; fi
+    curl -s "http://127.0.0.1:$(setting API_PORT 8000)/health" >/dev/null || fail "Start TRAVO first."
+    cat <<END
+Once, in the Chrome profile TRAVO should use:
+  1. Open chrome://extensions
+  2. Turn on Developer mode (top right)
+  3. Press "Load unpacked" and choose: $PWD/extension
+Sites you allowed: $("$PY" -c "from core import chrome; print(', '.join(sorted(chrome.allowed_sites())) or 'none yet')")
+END
+}
+
+sandbox_on() {  # from the desktop or a terminal; Ubuntu asks for the password in its own window
+    local text ok=0; text=$("$PY" -c "
+from core import sandbox
+try: print(sandbox.turn_on())
+except ValueError as problem: raise SystemExit(f'Sandbox: {problem}')" 2>&1) || ok=1
+    notify "$text"; echo "$text"; return $ok
+}
+
+shortcut() {  # Start, Stop and Sandbox, on the desktop and in the list of apps
+    local desktop apps place name what icon
+    desktop=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop"); apps="$HOME/.local/share/applications"
+    mkdir -p "$desktop" "$apps" "$HOME_DIR"; cp ui/phone/icon.png "$HOME_DIR/icon.png"
+    convert "$HOME_DIR/icon.png" -modulate 70,0 "$HOME_DIR/icon-stop.png" 2>/dev/null || cp "$HOME_DIR/icon.png" "$HOME_DIR/icon-stop.png"
+    convert "$HOME_DIR/icon.png" -modulate 100,100,170 "$HOME_DIR/icon-sandbox.png" 2>/dev/null || cp "$HOME_DIR/icon.png" "$HOME_DIR/icon-sandbox.png"
+    for place in "$desktop" "$apps"; do
+        for what in open close sandbox; do
+            case $what in
+                open) name="Start TRAVO" icon=icon.png note="Start your assistant and open its page" ;;
+                close) name="Stop TRAVO" icon=icon-stop.png note="Close it and free the graphics card" ;;
+                sandbox) name="Turn on TRAVO sandbox" icon=icon-sandbox.png note="Let TRAVO run code safely. Asks for your password once" ;;
+            esac
+            cat > "$place/travo-$what.desktop" <<END
+[Desktop Entry]
+Type=Application
+Name=$name
+Comment=$note
+Exec="$PWD/ops/travo" $what
+Icon=$HOME_DIR/$icon
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+END
+            chmod +x "$place/travo-$what.desktop"
+            [ "$place" = "$desktop" ] && gio set "$place/travo-$what.desktop" metadata::trusted true 2>/dev/null || true
+        done
+    done
+    update-desktop-database "$apps" 2>/dev/null || true
+    echo "made: Start TRAVO, Stop TRAVO and Turn on TRAVO sandbox, on your desktop and among your apps"
+}
+
+case "${1:-}" in
+    open) open_page ;;
+    close) close_page ;;
+    shortcut) shortcut ;;
+    sandbox) sandbox_on ;;
+    chrome) in_chrome "${2:-}" ;;
+    setup|start|stop|status|away) "$1" ;;
+    phone) phone "${2:-}" ;;
+    logs) journalctl --user -u travo-api -n "${2:-80}" --no-pager ;;
+    test) shift; "$PY" -m pytest -q -p no:cacheprovider "$@" ;;
+    attack) "$PY" -m pytest -q -p no:cacheprovider tests/test_cell_attacks.py ;;
+    *) fail "usage: ops/travo setup | shortcut | sandbox | chrome [forget] | open | close | start | stop | status | phone [off] | away | logs | test | attack" ;;
+esac

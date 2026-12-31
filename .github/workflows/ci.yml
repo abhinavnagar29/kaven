@@ -1,0 +1,29 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils ffmpeg libreoffice-writer libreoffice-calc
+      - run: uv sync
+      - name: Build the sandbox and allow it to isolate
+        run: |
+          make -C sandbox BUILD="$HOME/.local/share/travo/bin"
+          sudo sandbox/install-apparmor.sh "$HOME/.local/share/travo/bin/cell"
+      - name: Tests, in a user session so that memory and process limits are available
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for _ in $(seq 20); do systemctl --user is-system-running --quiet && break || sleep 1; done
+          systemd-run --user --pipe --wait -q --working-directory="$PWD" -E PATH="$PATH" -E HOME="$HOME" uv run pytest -q -rs
+      - name: Are the evaluation tasks fair, and does the loop still behave as recorded?
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemd-run --user --pipe --wait -q --working-directory="$PWD" -E PATH="$PATH" -E HOME="$HOME" uv run python -m evals.agent.run check
+          uv run python -m evals.agent.run replay 4b-finetuned
+      - run: make -C engine BUILD="$PWD/build" && ./build/travo-lm none selftest

@@ -1,0 +1,14 @@
+{
+  "name": "TRAVO",
+  "short_name": "TRAVO",
+  "description": "Your own assistant, running on your laptop",
+  "start_url": "/phone",
+  "scope": "/phone",
+  "display": "standalone",
+  "background_color": "#0e1013",
+  "theme_color": "#0e1013",
+  "icons": [
+    { "src": "/phone/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/phone/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

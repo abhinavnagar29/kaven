@@ -1,0 +1,41 @@
+# secrets and local config
+.env
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# models and personal data never live in the repo
+*.gguf
+*.safetensors
+models/
+data/
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# personal eval data
+evals/sets/*.jsonl
+!evals/sets/*.example.jsonl
+
+# old Linux virtualenv from Ubuntu (not usable on Windows)
+venv/
+
+# settings that differ on Linux
+.env.linux
+
+*.mp4
+.claude/
+evals/results/*.json
+
+# placeholders and study notes
+/agents/
+/skills/
+/worker/
+/memory/extract/
+/memory/retrieve/

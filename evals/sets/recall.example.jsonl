@@ -1,0 +1,5 @@
+{"question": "What's due this week?", "today": "2026-12-20", "seed": [{"kind": "task", "title": "Pay hostel fees", "due": "2026-12-22"}, {"kind": "task", "title": "Renew passport", "due": "2027-03-01"}], "expect_words": ["hostel"]}
+{"question": "What do I have open on AtlasBench?", "today": "2026-12-20", "seed": [{"kind": "task", "title": "Run Bengali subset", "project": "AtlasBench"}, {"kind": "task", "title": "Buy printer ink"}], "expect_words": ["bengali"]}
+{"question": "How does Prof. Sharman like updates?", "today": "2026-12-20", "seed": [{"kind": "memory", "title": "Prof. Sharman prefers short weekly email updates"}], "expect_words": ["email"]}
+{"question": "What is my blood group?", "today": "2026-12-20", "seed": [{"kind": "task", "title": "Pay hostel fees", "due": "2026-12-22"}], "expect_unknown": true}
+{"question": "Who is Kabir?", "today": "2026-12-20", "seed": [{"kind": "person", "title": "Kabir", "details": "lab mate, handles annotation pipeline"}], "expect_words": ["lab"]}

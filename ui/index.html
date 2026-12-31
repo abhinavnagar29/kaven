@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TRAVO Control Centre</title>
+<style>
+  :root {
+    --bg: #0e1013; --panel: #15181d; --line: #262a31; --ink: #e8e6e1; --dim: #8b8f97;
+    --accent: #d9a441; --good: #5fae7b; --bad: #d26a5c; --radius: 10px;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 28px; border-bottom: 1px solid var(--line); }
+  .brand { font: 600 15px var(--mono); letter-spacing: .28em; }
+  .brand span { color: var(--accent); }
+  .status { display: flex; gap: 16px; margin-left: auto; font: 12px var(--mono); color: var(--dim); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--dim); }
+  .dot.ok { background: var(--good); } .dot.bad { background: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 20px; padding: 20px 28px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  h2 { margin: 0; padding: 12px 16px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  h2 b { color: var(--accent); font-weight: 600; }
+  .console { display: flex; flex-direction: column; height: calc(100vh - 110px); min-height: 480px; }
+  #log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 92%; }
+  .msg.you { align-self: flex-end; background: #1d2128; padding: 8px 12px; border-radius: 8px; }
+  .msg .tag { font: 11px var(--mono); color: var(--dim); margin-bottom: 2px; }
+  .msg.travo .body { white-space: pre-wrap; }
+  .msg ul { margin: 6px 0 0; padding-left: 18px; color: var(--dim); }
+  .msg .src { font: 11.5px var(--mono); color: var(--dim); margin-top: 6px; }
+  .msg .src .cited { color: var(--accent); }
+  .err { color: var(--bad); }
+  form { border-top: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .modes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .modes button { background: none; border: 1px solid var(--line); color: var(--dim); padding: 4px 12px; border-radius: 20px; font: 12px var(--mono); cursor: pointer; }
+  .modes button.on { border-color: var(--accent); color: var(--accent); }
+  .row { display: flex; gap: 8px; }
+  textarea { flex: 1; resize: none; height: 64px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 14px var(--sans); }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .go { background: var(--accent); color: #1a1408; border: none; border-radius: 8px; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  .go:disabled { opacity: .5; cursor: wait; }
+  .hint { font-size: 12px; color: var(--dim); }
+  aside { display: flex; flex-direction: column; gap: 20px; }
+  .list { list-style: none; margin: 0; padding: 4px 0; max-height: 40vh; overflow-y: auto; }
+  .list li { padding: 8px 16px; border-bottom: 1px solid #1b1e24; display: flex; gap: 10px; align-items: flex-start; }
+  .list li:last-child { border-bottom: none; }
+  .list .main { flex: 1; min-width: 0; }
+  .list .meta { font: 11.5px var(--mono); color: var(--dim); }
+  .list .overdue { color: var(--bad); }
+  .empty { padding: 14px 16px; color: var(--dim); font-size: 13px; }
+  .chk { width: 16px; height: 16px; margin-top: 3px; border: 1px solid var(--dim); border-radius: 4px; background: none; cursor: pointer; flex: none; }
+  .chk:hover { border-color: var(--good); }
+  .mini { background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+  .msg .train { margin-top: 8px; display: flex; gap: 6px; }
+  .mini.yes:hover { border-color: var(--good); color: var(--good); } .mini.no:hover { border-color: var(--bad); color: var(--bad); }
+  .repo { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13px var(--mono); }
+  .repo:focus { outline: none; border-color: var(--accent); }
+  .cmd, .out { font: 13px/1.5 var(--mono); } .cmd { white-space: pre-wrap; word-break: break-word; } .cmd b { font-weight: 600; color: var(--good); }
+  [data-os=windows] .cmd b { color: #6cb6ff; }
+  .out { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; }
+  .term .msg { max-width: 100%; } .term textarea { font-family: var(--mono); }
+  .diff { font: 12.5px/1.55 var(--mono); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 10px 0 0; background: var(--bg); }
+  .diff span { display: block; white-space: pre; } .diff .add { color: var(--good); } .diff .del { color: var(--bad); } .diff .at { color: var(--dim); }
+  .conf { font: 11px var(--mono); color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">TRAV<span>O</span></div>
+  <div class="hint">Private. Running on <span id="os">this machine</span>.</div>
+  <div class="status">
+    <span><i class="dot" id="d-api"></i>api</span>
+    <span><i class="dot" id="d-model"></i>model</span>
+    <span><i class="dot" id="d-db"></i>database</span>
+    <span><i class="dot" id="d-chrome"></i>your Chrome <button class="mini yes" id="chromehow" hidden>Connect</button></span>
+    <span id="box" hidden><i class="dot" id="d-box"></i>sandbox <button class="mini yes" id="boxon" title="Lets TRAVO run code safely. Ubuntu asks for your password once.">Turn on</button></span>
+  </div>
+  <button class="mini" id="logout">Log out</button>
+</header>
+<main>
+  <section class="console">
+    <h2>Console <span id="modehint">chat: nothing is saved unless you press Train on this</span></h2>
+    <div id="log"></div>
+    <form id="f">
+      <div class="modes">
+        <button type="button" data-mode="capture">Capture</button>
+        <button type="button" data-mode="ask">Ask</button>
+        <button type="button" data-mode="chat" class="on">Chat</button>
+        <button type="button" data-mode="agent">Agent</button>
+        <button type="button" data-mode="terminal">Terminal</button>
+      </div>
+      <div class="row">
+        <textarea id="t" placeholder="e.g. Meeting with Prof. Sharman moved to Thursday 4pm, bring AtlasBench results"></textarea>
+        <button type="button" class="go" id="mic" title="Speak instead of typing">&#127908;</button>
+        <button class="go" id="go">Send</button>
+      </div>
+      <input id="repo" class="repo" hidden placeholder="Project folder to work on (leave empty for everything else)" aria-label="Project folder">
+      <label class="hint"><input type="checkbox" id="speakBack"> Read replies aloud</label>
+      <div class="hint">Enter to send, Shift+Enter for a new line.</div>
+    </form>
+  </section>
+  <aside>
+    <section>
+      <h2>Inbox <b id="n-inbox"></b></h2>
+      <ul class="list" id="inbox"></ul>
+    </section>
+    <section>
+      <h2>Open tasks <b id="n-tasks"></b></h2>
+      <ul class="list" id="tasks"></ul>
+    </section>
+    <section>
+      <h2>Projects <b id="n-projects"></b></h2>
+      <ul class="list" id="projects"></ul>
+    </section>
+    <section>
+      <h2>People <b id="n-people"></b></h2>
+      <ul class="list" id="people"></ul>
+    </section>
+    <section>
+      <h2>Documents <b id="n-docs"></b></h2>
+      <ul class="list" id="docs"></ul>
+    </section>
+    <section>
+      <h2>Logins <b id="n-logins"></b></h2>
+      <ul class="list" id="logins"></ul>
+    </section>
+  </aside>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let mode = "chat";
+let currentJob = null, currentJobEl = null;
+const chatHistory = [];
+const hints = { capture: "capture: tell me anything to file", ask: "ask: answers come only from stored records", chat: "chat: nothing is saved unless you press Train on this", agent: "agent: give it a job; while it works, send another message to steer it", terminal: "terminal: your own commands, run as you" };
+let here = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (r.status === 401) { location.href = "/login"; throw new Error("Login required."); }
+  if (!r.ok) {
+    let detail = r.statusText;
+    try { detail = (await r.json()).detail || detail; } catch {}
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return r;
+}
+
+function add(kind, html) {
+  const d = document.createElement("div");
+  d.className = "msg " + kind;
+  d.innerHTML = html;
+  $("#log").appendChild(d);
+  $("#log").scrollTop = $("#log").scrollHeight;
+  return d;
+}
+
+async function health() {
+  try {
+    const h = await (await api("/health")).json();
+    $("#d-api").className = "dot ok";
+    $("#d-model").className = "dot " + (h.model === "ok" ? "ok" : "bad");
+    $("#d-db").className = "dot " + (h.database === "ok" ? "ok" : "bad");
+  } catch { $("#d-api").className = "dot bad"; }
+}
+
+async function refresh() {
+  try {
+    const [inbox, tasks, projects] = await Promise.all(["/inbox", "/tasks", "/projects"].map(async (p) => (await api(p)).json()));
+    $("#n-inbox").textContent = inbox.length || "";
+    $("#inbox").innerHTML = inbox.length ? inbox.map((p) => `
+      <li><div class="main">${esc(p.item.title)}<div class="meta">${esc(p.item.kind)}${p.item.due ? " · due " + esc(p.item.due) : ""}${p.item.project ? " · " + esc(p.item.project) : ""} · <span class="conf">${Math.round(p.confidence * 100)}% sure</span></div></div>
+      <button class="mini yes" data-yes="${p.id}">Keep</button><button class="mini no" data-no="${p.id}">Drop</button></li>`).join("")
+      : `<li class="empty">Nothing waiting for review.</li>`;
+    $("#n-tasks").textContent = tasks.length || "";
+    $("#tasks").innerHTML = tasks.length ? tasks.map((t) => `
+      <li><button class="chk" title="Mark done" data-done="${t.id}"></button><div class="main">${esc(t.title)}
+      <div class="meta">${t.due ? `<span class="${t.overdue ? "overdue" : ""}">due ${esc(t.due)}</span> · ` : ""}P${t.priority}${t.project ? " · " + esc(t.project) : ""}${t.person ? " · " + esc(t.person) : ""}</div></div></li>`).join("")
+      : `<li class="empty">No open tasks.</li>`;
+    $("#n-projects").textContent = projects.length || "";
+    $("#projects").innerHTML = projects.length ? projects.map((p) => `<li><div class="main">${esc(p.name)}<div class="meta">${esc(p.area)} · ${esc(p.status)}</div></div></li>`).join("")
+      : `<li class="empty">No projects yet.</li>`;
+  } catch (e) { /* database down: health dots show it */ }
+}
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.id === "logout") {
+    await fetch("/logout", { method: "POST" });
+    location.href = "/login";
+    return;
+  }
+  if (b.id === "chromehow") {
+    add("travo", `<div class="tag">TRAVO</div><div class="body">${esc(`To let me work in your own Chrome, add my extension once:\n1. Open chrome://extensions in Chrome.\n2. Turn on Developer mode, at the top right.\n3. Press "Load unpacked" and choose this folder:\n${here.extension}\nThe light turns green within half a minute. Until then I use a separate window.`)}</div>`);
+    return;
+  }
+  if (b.id === "boxon") {
+    b.disabled = true; b.textContent = "Password window is open...";
+    try { add("travo", `<div class="tag">TRAVO</div><div class="body">${esc((await (await api("/sandbox/on", { method: "POST" })).json()).message)}</div>`); }
+    catch (err) { add("travo", `<p class="err">${esc(err.message)}</p>`); }
+    b.disabled = false; b.textContent = "Turn on";
+    system().catch(() => {});
+    return;
+  }
+  if (b.id === "mic") { toggleMic(); return; }
+  if (b.dataset.mode) {
+    mode = b.dataset.mode;
+    $("#repo").hidden = mode !== "agent";
+    document.querySelector(".console").classList.toggle("term", mode === "terminal");
+    $("#t").placeholder = mode === "terminal" && here ? here.example : placeholder;
+    document.querySelectorAll(".modes button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#modehint").textContent = hints[mode];
+    $("#t").focus();
+  }
+  try {
+    if (b.dataset.yes) { await api(`/inbox/${b.dataset.yes}/confirm`, { method: "POST" }); refresh(); }
+    if (b.dataset.no) { await api(`/inbox/${b.dataset.no}/reject`, { method: "POST" }); refresh(); }
+    if (b.dataset.train || b.dataset.fix) {
+      const idx = Number(b.dataset.train || b.dataset.fix);
+      const msgs = chatHistory.slice(Math.max(0, idx - 5), idx + 1).map((m) => ({ ...m }));
+      let edited = false;
+      if (b.dataset.fix) {
+        const better = prompt("Write the reply TRAVO should have given:", msgs[msgs.length - 1].content);
+        if (better === null || !better.trim()) return;
+        msgs[msgs.length - 1].content = better.trim();
+        chatHistory[idx].content = better.trim();
+        edited = true;
+      }
+      const r = await (await api("/training/examples", { method: "POST", body: JSON.stringify({ messages: msgs, edited }) })).json();
+      b.parentElement.innerHTML = `<span class="src">Saved for training (${r.total} so far)${edited ? ", with your fix" : ""}.</span>`;
+    }
+    if (b.dataset.openvault) { document.querySelector("[data-mode=chat]").click(); showSecrets({ open: false, exists: b.textContent.startsWith("open") }, add("travo", `<div class="tag">TRAVO · your documents</div><div class="body"></div>`).querySelector(".body"), "my documents pan"); }
+    if (b.dataset.dropdoc && confirm("Remove this document from the vault? It cannot be brought back.")) { await api(`/vault/documents/${b.dataset.dropdoc}`, { method: "DELETE" }); documents(); }
+    if (b.dataset.addperson) { if (!$("#pname").value.trim()) return; await api("/people", { method: "POST", body: JSON.stringify({ name: $("#pname").value, relationship: $("#prel").value, organization: $("#porg").value, notes: $("#pnotes").value }) }); people(); }
+    if (b.dataset.dropperson && confirm("Remove this person?")) { await api(`/people/${b.dataset.dropperson}`, { method: "DELETE" }); people(); }
+    if (b.dataset.addlogin) { if (!$("#lsite").value.trim() || !$("#lpass").value) return; await api("/vault/logins", { method: "POST", body: JSON.stringify({ site: $("#lsite").value, username: $("#luser").value, password: $("#lpass").value, notes: $("#lnotes").value }) }); logins(); }
+    if (b.dataset.droplogin && confirm("Remove this login?")) { await api(`/vault/logins/${b.dataset.droplogin}`, { method: "DELETE" }); logins(); }
+    if (b.dataset.reveal) { const x = await (await api(`/vault/logins/${b.dataset.reveal}/reveal`, { method: "POST" })).json(); add("travo", `<div class="tag">TRAVO · your login (not part of the chat)</div><div class="body">${esc(x.site)} — ${esc(x.username)}<br>password: <b style="font-family:var(--mono)">${esc(x.password)}</b></div>`); }
+    if (b.dataset.addfield) { await api("/vault/fields", { method: "POST", body: JSON.stringify({ field: $("#fname").value, value: $("#fvalue").value }) }); documents(); }
+    if (b.dataset.interrupt) await api("/terminal/stop", { method: "POST" });
+    if (b.dataset.stop) {
+      b.disabled = true;
+      await api(`/agent/${b.dataset.stop}/stop`, { method: "POST" });
+    }
+    if (b.dataset.run || b.dataset.deny) {
+      b.parentElement.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      await api(`/agent/${b.dataset.run || b.dataset.deny}/approval`, { method: "POST", body: JSON.stringify({ step: Number(b.dataset.step), approve: !!b.dataset.run }) });
+    }
+    if (b.dataset.apply) {
+      b.disabled = true;
+      const r = await (await api(`/agent/${b.dataset.apply}/apply`, { method: "POST" })).json();
+      b.parentElement.innerHTML = `<span class="src">Applied to ${r.applied.map(esc).join(", ")}</span>`;
+    }
+    if (b.dataset.done) { await api(`/tasks/${b.dataset.done}`, { method: "PATCH", body: JSON.stringify({ status: "done" }) }); refresh(); }
+  } catch (err) { add("travo", `<div class="err">${esc(err.message)}</div>`); }
+});
+
+async function watchJob(id, d) {
+  try {
+    const job = await (await api(`/agent/${id}`)).json();
+    const steps = d.querySelector(".src"), live = d.querySelector(".live");
+    for (const s of job.steps.slice(steps.children.length)) {
+      steps.insertAdjacentHTML("beforeend", `<details><summary>${s.n}. ${esc(s.action)} ${esc(s.input)}${s.result.startsWith("error:") ? " (failed)" : ""}</summary><div style="white-space:pre-wrap">${esc(s.result)}</div></details>`);
+      $("#log").scrollTop = $("#log").scrollHeight;
+    }
+    if (job.status === "running" || job.status === "waiting") {
+      if (!live.querySelector("span")) live.insertAdjacentHTML("beforeend", `<div class="train"><button class="mini no" data-stop="${id}">Stop</button><span class="src"></span></div>`);
+      live.querySelector("span").textContent = (job.status === "waiting" ? "waiting for your answer" : job.activity || "starting")
+        + ` · ${Math.max(0, Math.round((Date.now() - Date.parse(job.created)) / 1000))}s`;
+    } else { live.innerHTML = ""; if (currentJob === id) { currentJob = null; currentJobEl = null; } }
+    const ask = d.querySelector(".ask"), p = job.pending;
+    if (!p) { ask.innerHTML = ""; delete ask.dataset.step; }
+    else if (ask.dataset.step !== String(p.step)) {
+      ask.dataset.step = p.step;
+      ask.innerHTML = `<p>TRAVO wants to do this:</p><pre style="white-space:pre-wrap;word-break:break-all;border:1px solid var(--accent);border-radius:6px;padding:8px">${esc(p.description)}</pre>`
+        + (job.read_web ? `<p class="err">This job has read web pages. Check the command carefully.</p>` : "")
+        + `<div class="train"><button class="mini yes" data-run="${id}" data-step="${p.step}">Approve</button><button class="mini no" data-deny="${id}" data-step="${p.step}">Deny</button></div>`;
+      $("#log").scrollTop = $("#log").scrollHeight;
+    }
+    if (job.status === "running" || job.status === "waiting") return setTimeout(() => watchJob(id, d), 1000);
+    d.querySelector(".body").textContent = (job.status === "done" ? "" : `[${job.status}] `) + job.result
+      + (job.files.length ? `\n\nSaved in your workspace folder: ${job.files.join(", ")}` : "");
+    if (job.diff) d.insertAdjacentHTML("beforeend", `<div class="diff">${job.diff.trimEnd().split("\n").map((l) =>
+      `<span class="${/^(---|\+\+\+|@@)/.test(l) ? "at" : l[0] === "+" ? "add" : l[0] === "-" ? "del" : ""}">${esc(l) || " "}</span>`).join("")}</div>`
+      + (job.applied ? "" : `<div class="train"><button class="mini yes" data-apply="${id}">Apply to the project</button></div>`));
+    $("#log").scrollTop = $("#log").scrollHeight;
+  } catch (err) { d.querySelector(".body").textContent = err.message; }
+}
+
+async function speak(text) {
+  try {
+    const r = await fetch("/voice/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    if (!r.ok) return;
+    new Audio(URL.createObjectURL(await r.blob())).play();
+  } catch { /* speaking is a nicety; silent failure is fine */ }
+}
+
+let recorder = null, chunks = [];
+async function toggleMic() {
+  const mic = $("#mic");
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    add("travo", `<div class="err">Microphone access was denied or is unavailable.</div>`);
+    return;
+  }
+  chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    mic.textContent = "\u{1F3A4}";
+    mic.disabled = true;
+    try {
+      const blob = new Blob(chunks, { type: "audio/webm" });
+      const r = await api("/voice/transcribe", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });
+      const { text } = await r.json();
+      const t = $("#t");
+      t.value = (t.value.trim() ? t.value.trim() + " " : "") + text;
+      t.focus();
+    } catch (err) {
+      add("travo", `<div class="err">${esc(err.message)}</div>`);
+    } finally {
+      mic.disabled = false;
+    }
+  };
+  recorder.start();
+  mic.textContent = "\u23F9";
+}
+
+// Answers from the vault are shown apart and removed again. They never enter chatHistory, so no model sees them.
+function showSecrets(v, body, question) {
+  if (!v.open) {
+    body.innerHTML = `<div class="train"><input type="password" class="repo" placeholder="${v.exists ? "Vault passphrase" : "Choose a passphrase for your vault (8 or more characters)"}"><button class="mini yes" type="button">${v.exists ? "Open" : "Make"}</button></div>`;
+    const [input, button] = body.querySelectorAll("input, button");
+    const open = async () => {
+      try {
+        await api("/vault/open", { method: "POST", body: JSON.stringify({ passphrase: input.value }) });
+        documents(); logins();
+        const r = await (await api("/chat", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: question }] }) })).json();
+        showSecrets(r.vault, body, question);
+      } catch (err) { body.insertAdjacentHTML("beforeend", `<div class="err">${esc(err.message)}</div>`); }
+    };
+    button.onclick = open; input.onkeydown = (e) => { if (e.key === "Enter") open(); }; input.focus();
+    return;
+  }
+  body.innerHTML = v.answers.length ? v.answers.map((a) => `<div>${esc(a.field)}: <b style="font-family:var(--mono)">${esc(a.value)}</b> <span class="src">${esc(a.document)}</span></div>`).join("") : "That is not in your documents. Add it under Documents.";
+  if (v.answers.length) setTimeout(() => { body.textContent = "(hidden again)"; }, 45000);
+}
+
+async function people() {
+  const rows = await (await api("/people")).json();
+  $("#n-people").textContent = rows.length || "";
+  $("#people").innerHTML = rows.map((p) => `<li><div class="main">${esc(p.name)}<div class="meta">${[p.relationship, p.organization].filter(Boolean).map(esc).join(" · ")}${p.notes ? `<br>${esc(p.notes)}` : ""}</div></div><button class="mini no" data-dropperson="${p.id}" title="Remove">Remove</button></li>`).join("")
+    + `<li><div class="main"><input class="repo" id="pname" placeholder="Name" style="width:100%"><input class="repo" id="prel" placeholder="Relationship, e.g. lab mate" style="width:100%;margin-top:6px"><input class="repo" id="porg" placeholder="Organization (optional)" style="width:100%;margin-top:6px"><input class="repo" id="pnotes" placeholder="Notes (optional)" style="width:100%;margin-top:6px"></div><button class="mini yes" data-addperson="1">Add person</button></li>`;
+}
+
+async function logins() {
+  const v = await (await api("/vault/logins")).json();
+  $("#n-logins").textContent = v.open ? (v.logins.length || "") : "locked";
+  $("#logins").innerHTML = !v.open ? `<div class="empty">Encrypted. <button class="mini" data-openvault="1">open the vault</button> to add or use logins. Then ask me, e.g. "log in to netflix and open my list".</div>`
+    : v.logins.map((x) => `<li><div class="main">${esc(x.site)}<div class="meta">${esc(x.username)} · <span style="font-family:var(--mono)">${esc(x.password)}</span>${x.notes ? ` · ${esc(x.notes)}` : ""}</div></div><button class="mini" data-reveal="${x.id}" title="Show the password on screen">Show</button><button class="mini no" data-droplogin="${x.id}" title="Remove">Remove</button></li>`).join("")
+      + `<li><div class="main"><input class="repo" id="lsite" placeholder="Site or app, e.g. Netflix" style="width:100%"><input class="repo" id="luser" placeholder="Username or email" style="width:100%;margin-top:6px"><input class="repo" id="lpass" type="password" placeholder="Password" autocomplete="off" style="width:100%;margin-top:6px"><input class="repo" id="lnotes" placeholder="Notes (optional)" style="width:100%;margin-top:6px"></div><button class="mini yes" data-addlogin="1">Save login</button></li>`;
+}
+
+async function documents() {
+  const v = await (await api("/vault")).json();
+  $("#n-docs").textContent = v.open ? v.documents.length || "" : "locked";
+  $("#docs").innerHTML = !v.open ? `<div class="empty">Encrypted. Ask "what is my PAN?" in Chat, or <button class="mini" data-openvault="1">${v.exists ? "open" : "make"} the vault</button> to add documents.</div>`
+    : v.documents.map((d) => `<li><div class="main">${esc(d.name)}<div class="meta">${Object.entries(d.fields).map(([k, x]) => `${esc(k)} ${esc(x)}`).join(" · ") || "no numbers found: type them in below"}</div></div><button class="mini no" data-dropdoc="${d.id}" title="Remove this document">Remove</button></li>`).join("")
+      + `<li><div class="main"><input type="file" id="newdoc" accept=".pdf,.jpg,.jpeg,.png,.docx,.txt" aria-label="Add a document"><input class="repo" id="docpw" type="password" placeholder="Its password, if the PDF has one" autocomplete="off" style="width:100%;margin-top:6px"></div></li>
+         <li><div class="main"><input class="repo" id="fname" placeholder="Name, like Blood group" style="width:48%"> <input class="repo" id="fvalue" placeholder="Value" style="width:48%"></div><button class="mini yes" data-addfield="1">Add</button></li>`;
+  const file = $("#newdoc");
+  if (file) file.onchange = async () => {
+    try {
+      const f = file.files[0], r = await fetch(`/vault/documents?name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "X-Pdf-Password": encodeURIComponent($("#docpw").value) }, body: f });
+      if (!r.ok) throw new Error((await r.json()).detail);
+      documents();
+    } catch (err) { add("travo", `<div class="err">${esc(err.message)}</div>`); file.value = ""; }
+  };
+}
+
+const history = [];
+let at = 0;
+const placeholder = $("#t").placeholder;
+const short = (path) => (here && path.startsWith(here.home) ? "~" + path.slice(here.home.length) : path);
+const promptText = () => (here.family === "windows" ? `PS ${here.cwd}>` : `${here.prompt}:${short(here.cwd)}$`);
+
+async function system() {
+  here = await (await api("/system")).json();
+  here.example = here.family === "windows" ? "Get-ChildItem" : "ls -la";
+  $("#os").textContent = here.name;
+  document.body.dataset.os = here.family;
+  $("#box").hidden = here.family !== "linux";
+  $("#d-box").className = "dot " + (here.sandbox ? "ok" : "bad");
+  $("#boxon").hidden = here.sandbox;
+  $("#d-chrome").className = "dot " + (here.chrome ? "ok" : "");
+  $("#chromehow").hidden = here.chrome;
+}
+
+async function runCommand(command) {
+  await system();
+  const d = add("travo", `<div class="cmd"><b>${esc(promptText())}</b> ${esc(command)}</div><pre class="out"></pre><div class="live"><button class="mini no" data-interrupt="1">Stop</button></div>`);
+  const out = d.querySelector(".out"), log = $("#log");
+  try {
+    const reader = (await api("/terminal", { method: "POST", body: JSON.stringify({ command }) })).body.getReader(), dec = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+      out.append(dec.decode(value, { stream: true }));
+      if (follow) log.scrollTop = log.scrollHeight;
+    }
+  } finally {
+    d.querySelector(".live").remove();
+    if (!out.textContent) out.remove();
+    await system();
+  }
+}
+
+async function send() {
+  const text = $("#t").value.trim();
+  if (!text) return;
+  $("#t").value = "";
+  $("#go").disabled = true;
+  if (mode !== "terminal") add("you", esc(text));
+  try {
+    if (mode === "terminal") {
+      history.push(text); at = history.length;
+      await runCommand(text);
+    } else if (mode === "capture") {
+      const r = await (await api("/capture", { method: "POST", body: JSON.stringify({ text }) })).json();
+      const filed = r.applied.map((a) => `<li>${esc(a.kind)}: ${esc(a.text)}${a.due ? " (due " + esc(a.due) + ")" : ""}</li>`).join("");
+      const queued = r.inbox.map((a) => `<li>${esc(a.kind)}: ${esc(a.text)} (in inbox, needs your OK)</li>`).join("");
+      add("travo", `<div class="tag">TRAVO · capture</div><div class="body">${esc(r.reply || "Done.")}</div>${filed || queued ? `<ul>${filed}${queued}</ul>` : `<div class="src">Nothing to file.</div>`}`);
+      refresh();
+    } else if (mode === "ask") {
+      const r = await (await api("/ask", { method: "POST", body: JSON.stringify({ question: text }) })).json();
+      const src = r.sources.map((s) => `<div class="${s.cited ? "cited" : ""}">[${esc(s.ref)}] ${esc(s.text)}</div>`).join("");
+      add("travo", `<div class="tag">TRAVO · from your records</div><div class="body">${esc(r.answer)}</div>${src ? `<div class="src">${src}</div>` : ""}`);
+    } else if (mode === "agent" && currentJob) {
+      await api(`/agent/${currentJob}/message`, { method: "POST", body: JSON.stringify({ text }) });
+      currentJobEl.querySelector(".live").insertAdjacentHTML("afterbegin", `<div>&gt; ${esc(text)}</div>`);
+    } else if (mode === "agent") {
+      const job = await (await api("/agent", { method: "POST", body: JSON.stringify({ goal: text, repo: $("#repo").value.trim() }) })).json();
+      const d = add("travo", `<div class="tag">TRAVO · agent</div><div class="body">Working on it...</div><div class="live"></div><div class="src"></div><div class="ask"></div>`);
+      currentJob = job.id; currentJobEl = d;
+      watchJob(job.id, d);
+    } else {
+      chatHistory.push({ role: "user", content: text });
+      const d = add("travo", `<div class="tag">TRAVO · chat</div><div class="body"></div>`);
+      const body = d.querySelector(".body");
+      const r = await api("/chat", { method: "POST", body: JSON.stringify({ messages: chatHistory.slice(-20) }) });
+      if (r.headers.get("content-type")?.includes("application/json")) {
+        const { agent_job, vault } = await r.json();
+        if (vault) { chatHistory.pop(); d.querySelector(".tag").textContent = "TRAVO · your documents (not part of the chat)"; return showSecrets(vault, body, text); }
+        chatHistory.pop();  // this turned into a job, not a chat exchange
+        d.querySelector(".tag").textContent = "TRAVO · agent";
+        d.innerHTML += `<div class="live"></div><div class="src"></div><div class="ask"></div>`;
+        currentJob = agent_job; currentJobEl = d;
+        watchJob(agent_job, d);
+        return;
+      }
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let full = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        full += dec.decode(value, { stream: true });
+        body.textContent = full;
+        $("#log").scrollTop = $("#log").scrollHeight;
+      }
+      chatHistory.push({ role: "assistant", content: full });
+      const idx = chatHistory.length - 1;
+      d.insertAdjacentHTML("beforeend", `<div class="train"><button class="mini yes" data-train="${idx}" title="Save this exchange as fine-tuning data">Train on this</button><button class="mini" data-fix="${idx}" title="Write the reply TRAVO should have given, then save it">Fix, then train</button></div>`);
+      if ($("#speakBack").checked) speak(full);
+    }
+  } catch (err) {
+    add("travo", `<div class="err">${esc(err.message)}</div>`);
+  } finally {
+    $("#go").disabled = false;
+    $("#t").focus();
+  }
+}
+
+$("#f").addEventListener("submit", (e) => { e.preventDefault(); send(); });
+$("#t").addEventListener("keydown", (e) => {
+  if (mode !== "terminal" || !["ArrowUp", "ArrowDown"].includes(e.key) || e.target.value.includes("\n") || !history.length) return;
+  e.preventDefault();
+  at = Math.max(0, Math.min(history.length, at + (e.key === "ArrowUp" ? -1 : 1)));
+  e.target.value = history[at] ?? "";
+});
+$("#t").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+health(); refresh(); system().catch(() => {}); documents().catch(() => {}); people().catch(() => {}); logins().catch(() => {});
+api("/agent").then((r) => r.json()).then(({ id }) => {
+  if (!id) return;
+  currentJob = id;
+  currentJobEl = add("travo", `<div class="tag">TRAVO · agent</div><div class="body">Working on it...</div><div class="live"></div><div class="src"></div><div class="ask"></div>`);
+  watchJob(id, currentJobEl);
+}).catch(() => {});
+setInterval(health, 10000);
+setInterval(() => { if (here && (!here.chrome || (here.family === "linux" && !here.sandbox))) system().catch(() => {}); }, 10000);
+add("travo", `<div class="tag">TRAVO</div><div class="body">Ready. Capture notes, ask about what you've stored, or just chat.</div>`);
+</script>
+</body>
+</html>
